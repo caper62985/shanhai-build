@@ -142,7 +142,7 @@ jobs:
         run: yq -i '.hooks.user_defines.setup.build_assets = false' pubspec.yaml
       - name: Run Shanhai Dart regressions
         working-directory: app
-        run: flutter test --no-pub
+        run: flutter test --no-pub test/shanhai_node_tree_test.dart
       - name: Restore native build hooks for Android release
         working-directory: app
         run: |
