@@ -296,12 +296,19 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
         SnackBar(content: Text('已选择 $country 最快节点：\${best.name}（$bestDelay ms）')));
     }
 
+    final unknownNodes = ordinary.where((p) => countryOf(p.name) == null).toList();
+    final unknownLabels = <String, String>{
+      for (var i = 0; i < unknownNodes.length; i++)
+        unknownNodes[i].name: '节点 ${String.fromCharCode(65 + (i % 26))}${i >= 26 ? (i ~/ 26) : ''}',
+    };
+
     Widget nodeCard(Proxy proxy) {
       final delay = delayOf(proxy);
       final country = countryOf(proxy.name);
+      final shownName = country == null ? '${unknownLabels[proxy.name]} · ${proxy.name}' : proxy.name;
       return _box(Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(proxy.name, style: _t(14, proxy.name == now ? _green : _ink, true)),
+          Text(shownName, style: _t(14, proxy.name == now ? _green : _ink, true)),
           if (country != null) Text(country, style: _t(11, _sub)),
         ])),
         if (proxy.name == now) Text('当前使用', style: _t(11, _green, true))
