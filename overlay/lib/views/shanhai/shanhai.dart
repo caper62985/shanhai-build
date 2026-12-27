@@ -186,7 +186,7 @@ bool _isResidentialNode(Proxy proxy) => RegExp(
 ).hasMatch(proxy.name);
 
 bool _isPaidShanhaiAccount(ShanhaiAccount? account, Profile? profile) {
-  if (account == null) return false;
+  if (account == null) return profile?.realLabel.contains('山海') ?? false;
   final plan = account.planName.trim().toLowerCase();
   if (plan.isEmpty || plan == '未提供套餐名称') {
     return profile?.realLabel.contains('山海') ?? false;
@@ -355,11 +355,12 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
         final currentDelay = currentIsCandidate && now.isNotEmpty
             ? ref.read(delayProvider(proxyName: now, testUrl: group.testUrl))
             : null;
-        final shouldSwitch = force ||
-            !currentIsCandidate ||
-            currentDelay == null ||
-            currentDelay <= 0 ||
-            (currentDelay - bestDelay > 100);
+        final shouldSwitch = shouldSwitchAutoNode(
+          currentDelay: currentDelay,
+          bestDelay: bestDelay,
+          currentIsCandidate: currentIsCandidate,
+          force: force,
+        );
         if (shouldSwitch && best.name != now) {
           await select(best.name);
           if (!mounted) return;
@@ -381,7 +382,7 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
     ref.listen<int?>(
       delayProvider(proxyName: now, testUrl: group.testUrl),
       (previous, next) {
-        if (_autoEnabled && next != null && next <= 0) {
+        if (_autoEnabled && ((next != null && next <= 0) || (previous != null && next == null))) {
           _autoTick?.call(force: true);
         }
       },
@@ -495,13 +496,16 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
           title: Text('每 10 分钟自动优选', style: _t(14, _ink, true)),
           subtitle: Text('仅当最快节点比当前节点快 100ms 以上才切换', style: _t(12, _sub)),
           value: _autoEnabled,
-          onChanged: _testing ? null : _setAutoEnabled,
+          onChanged: _testing ? null : (v) {
+            _setAutoEnabled(v);
+            if (v) runAutoSelection();
+          },
         ),
         const SizedBox(height: 8),
         SizedBox(width: double.infinity, child: FilledButton.icon(
           onPressed: _testing ? null : autoSelectOnce,
           icon: const Icon(Icons.auto_awesome),
-          label: const Text('立即测速并选择最快节点'))),
+          label: const Text('立即测速并启用自动优选'))),
         ],
       ])),
       Text('全部节点', style: _t(17, _ink, true)),
