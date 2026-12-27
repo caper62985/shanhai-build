@@ -254,11 +254,6 @@ class _ShanhaiViewState extends ConsumerState<ShanhaiView> {
               '订阅链接由登录后的账号接口返回，并自动导入到本机配置；已有相同链接时不会重复添加。',
               style: TextStyle(fontSize: 13, height: 1.5),
             ),
-            const SizedBox(height: 24),
-            const Text(
-              '开源声明：本应用基于 FlClash（Concord 内核）二次开发，遵循 GNU GPL-3.0 许可证，源代码与许可证随项目保留。',
-              style: TextStyle(fontSize: 14, height: 1.6),
-            ),
           ],
         ),
       ),
