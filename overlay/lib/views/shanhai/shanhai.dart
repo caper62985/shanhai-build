@@ -1,6 +1,8 @@
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/services/shanhai_account.dart';
+import 'package:fl_clash/views/shanhai.dart' as account_view;
 import 'dart:convert';
 
 import 'package:fl_clash/common/common.dart';
@@ -647,6 +649,7 @@ class _ShanhaiMineState extends ConsumerState<ShanhaiMine> {
     final profiles = ref.watch(profilesProvider);
     final currentId = ref.watch(currentProfileIdProvider);
     final info = ref.watch(currentProfileProvider)?.subscriptionInfo;
+    final accountState = ref.watch(shanhaiAccountProvider);
     return _page([
       _title('我的订阅', '换设备时，把订阅链接粘贴进来就行'),
       _box(Row(children: [
@@ -685,6 +688,54 @@ class _ShanhaiMineState extends ConsumerState<ShanhaiMine> {
           child: const Text('导入订阅'),
         ),
       ])),
+      _box(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.workspace_premium_outlined, color: _green),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        accountState.hasStoredAuth ? '会员中心' : '会员中心 / 登录',
+                        style: _t(16, _ink, true),
+                      ),
+                      Text(
+                        accountState.account?.email ??
+                            (accountState.hasStoredAuth
+                                ? '已登录，查看套餐并同步订阅'
+                                : '登录山海账号，查看套餐并同步订阅'),
+                        style: _t(12, _sub),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right, color: _sub),
+              ],
+            ),
+            if (accountState.hasStoredAuth)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: accountState.loading
+                      ? null
+                      : () => ref.read(shanhaiAccountProvider.notifier).logout(),
+                  icon: const Icon(Icons.logout),
+                  label: const Text('退出登录'),
+                ),
+              ),
+          ],
+        ),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const account_view.ShanhaiView(),
+          ),
+        ),
+      ),
       TextButton(
         onPressed: () => Navigator.of(context)
             .push(MaterialPageRoute<void>(builder: (_) => const ToolsView())),
