@@ -213,19 +213,25 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
 
     final now = ref.watch(selectedProxyNameProvider(group.name)) ?? '';
     final selectorNames = {for (final g in groups) if (g.type == GroupType.Selector) g.name};
-    final groupNames = {for (final g in groups) g.name};
     final groupMembers = {for (final g in groups) g.name: [for (final p in g.all) p.name]};
 
-    // Read leaf proxies from every group; never deduplicate by endpoint, port or SNI.
-    final allByName = <String, Proxy>{};
+    // Traverse only the active selector tree; do not collapse entries by
+    // server address, domain, SNI, port or UUID. Keep original node names.
+    final selectableNames = collectSelectableNodeNames(
+      root: group.name,
+      groupMembers: groupMembers,
+      selectorGroups: selectorNames,
+    );
+    final proxyByName = <String, Proxy>{};
     for (final g in groups) {
       for (final p in g.all) {
-        if (!groupNames.contains(p.name) && p.name != 'DIRECT' && p.name != 'REJECT') {
-          allByName.putIfAbsent(p.name, () => p);
-        }
+        proxyByName.putIfAbsent(p.name, () => p);
       }
     }
-    final nodes = allByName.values.toList();
+    final nodes = <Proxy>[
+      for (final name in selectableNames)
+        if (proxyByName[name] != null) proxyByName[name]!,
+    ];
     int? delayOf(Proxy p) {
       final d = ref.watch(delayProvider(proxyName: p.name, testUrl: group.testUrl));
       return d != null && d > 0 ? d : null;
@@ -336,13 +342,47 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
       _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('自动优选', style: _t(16, _ink, true)),
         const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          value: _autoCountry != null && countryChoices.contains(_autoCountry) ? _autoCountry : null,
-          decoration: const InputDecoration(labelText: '选择国家 / 地区',
-            border: OutlineInputBorder(), isDense: true),
-          items: [for (final country in countryChoices)
-            DropdownMenuItem(value: country, child: Text(country))],
-          onChanged: (value) => setState(() => _autoCountry = value),
+        InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: countryChoices.isEmpty ? null : () async {
+            final selected = await showModalBottomSheet<String>(
+              context: context,
+              backgroundColor: _card,
+              showDragHandle: true,
+              builder: (sheetContext) => SafeArea(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text('选择国家 / 地区', style: _t(17, _ink, true)),
+                    ),
+                    for (final country in countryChoices)
+                      ListTile(
+                        title: Text(country, style: _t(15, _ink)),
+                        trailing: _autoCountry == country
+                            ? const Icon(Icons.check, color: _green) : null,
+                        onTap: () => Navigator.pop(sheetContext, country),
+                      ),
+                  ],
+                ),
+              ),
+            );
+            if (selected != null && mounted) setState(() => _autoCountry = selected);
+          },
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.white24),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(children: [
+              Expanded(child: Text(_autoCountry ?? '选择国家 / 地区',
+                  style: _t(14, _autoCountry == null ? _sub : _ink))),
+              const Icon(Icons.expand_more, color: _sub),
+            ]),
+          ),
         ),
         const SizedBox(height: 8),
         SizedBox(width: double.infinity, child: FilledButton.icon(
@@ -356,10 +396,11 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
       if (residential.isNotEmpty) ...[
         const SizedBox(height: 10),
         Text('住宅节点', style: _t(17, _ink, true)),
-        Text('根据节点名称中的“住宅”识别，统一排在列表底部。', style: _t(12, _sub)),
+        Text('住宅 IP 失败请刷新订阅。', style: _t(12, _sub)),
         for (final proxy in residential) nodeCard(proxy),
       ],
       if (nodes.isEmpty) Text('当前账号订阅中没有可用节点。', style: _t(14, _sub)),
+      const SizedBox(height: 100), // Keep the final node clear of the bottom navigation.
     ]);
   }
 }
