@@ -3,6 +3,7 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/services/shanhai_account.dart';
 import 'package:fl_clash/views/shanhai.dart' as account_view;
+import 'package:fl_clash/views/about.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
@@ -17,8 +18,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _bg = Color(0xFF1C1E1C), _card = Color(0xFF232523), _ink = Color(0xFFE9E7DD);
 const _sub = Color(0xFF9A9C94), _green = Color(0xFFA8C5A0), _amber = Color(0xFFD9B566);
-const _shanhaiVersionName = '2026.12.28.35';
-const _shanhaiVersionCode = 2026136421;
 
 TextStyle _t(double size, [Color color = _ink, bool bold = false]) => TextStyle(
     fontSize: size, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w400);
@@ -940,74 +939,11 @@ class ShanhaiMine extends ConsumerWidget {
           const Icon(Icons.chevron_right, color: _sub),
         ]),
         onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const ShanhaiAboutPage()),
+          MaterialPageRoute<void>(builder: (_) => const AboutView()),
         ),
       ),
     ]);
   }
-}
-
-class ShanhaiAboutPage extends StatefulWidget {
-  const ShanhaiAboutPage({super.key});
-  @override
-  State<ShanhaiAboutPage> createState() => _ShanhaiAboutPageState();
-}
-
-class _ShanhaiAboutPageState extends State<ShanhaiAboutPage> {
-  bool _checking = false;
-  Future<void> _checkUpdate() async {
-    setState(() => _checking = true);
-    try {
-      final response = await Dio().get<dynamic>(
-        'https://shanhai.xyz.ci/shanhai/update.json',
-        options: Options(responseType: ResponseType.json),
-      );
-      final payload = response.data;
-      final latestCode = payload is Map
-          ? int.tryParse('${payload['versionCode'] ?? payload['version_code'] ?? ''}')
-          : null;
-      final latestName = payload is Map
-          ? (payload['versionName'] ?? payload['version'] ?? '未知版本').toString()
-          : '未知版本';
-      if (!mounted) return;
-      final message = latestCode == null
-          ? '已连接更新服务器，但未识别版本信息。'
-          : latestCode > _shanhaiVersionCode
-              ? '发现新版本：$latestName，请前往山海更新页面下载。'
-              : '当前已是最新版本（$_shanhaiVersionName）。';
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('检查更新失败，请检查网络后重试。')),
-      );
-    } finally {
-      if (mounted) setState(() => _checking = false);
-    }
-  }
-  @override
-  Widget build(BuildContext context) => _page([
-    _title('关于山海', '软件版本与更新'),
-    _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('山海', style: _t(21, _ink, true)),
-      const SizedBox(height: 8),
-      Text('世界在指尖', style: _t(14, _sub)),
-      const SizedBox(height: 18),
-      Text('软件版本：$_shanhaiVersionName', style: _t(15, _ink, true)),
-      const SizedBox(height: 8),
-      Text('会员登录后，应用会自动读取账号套餐并同步订阅。', style: _t(13, _sub)),
-      const SizedBox(height: 8),
-      Text('开源声明：本应用遵循 GNU GPL-3.0 许可证。', style: _t(13, _sub)),
-    ])),
-    SizedBox(width: double.infinity, child: FilledButton.icon(
-      onPressed: _checking ? null : _checkUpdate,
-      icon: _checking
-          ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-          : const Icon(Icons.system_update_alt),
-      label: Text(_checking ? '正在检查…' : '检查更新'),
-    )),
-    const SizedBox(height: 100),
-  ]);
 }
 
 String _formatMineBytes(int bytes) {
