@@ -207,23 +207,34 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
   bool _refreshing = false;
   bool _autoEnabled = false;
   Timer? _autoTimer;
+  Timer? _healthTimer;
+  bool _paidAutoMode = false;
   Future<void> Function({bool force})? _autoTick;
+  Future<void> Function()? _healthTick;
 
   void _setAutoEnabled(bool enabled) {
     if (_autoEnabled == enabled) return;
     setState(() => _autoEnabled = enabled);
     _autoTimer?.cancel();
+    _healthTimer?.cancel();
     _autoTimer = null;
+    _healthTimer = null;
     if (enabled) {
       _autoTimer = Timer.periodic(const Duration(minutes: 10), (_) {
         _autoTick?.call(force: false);
       });
+      if (_paidAutoMode) {
+        _healthTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+          _healthTick?.call();
+        });
+      }
     }
   }
 
   @override
   void dispose() {
     _autoTimer?.cancel();
+    _healthTimer?.cancel();
     super.dispose();
   }
 
@@ -318,6 +329,7 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
     }
 
     final paidAuto = _isPaidShanhaiAccount(accountState.account, ref.watch(currentProfileProvider));
+    _paidAutoMode = paidAuto;
 
     Future<void> runAutoSelection({bool force = false, bool quiet = false}) async {
       if (!_autoEnabled && !force) return;
@@ -378,6 +390,27 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
     }
 
     _autoTick = ({bool force = false}) => runAutoSelection(force: force, quiet: true);
+    _healthTick = () async {
+      if (!_paidAutoMode || !_autoEnabled || _testing || now.isEmpty) return;
+      final current = proxyByName[now];
+      if (current == null) {
+        final tick = _autoTick;
+        if (tick != null) await tick(force: true);
+        return;
+      }
+      setState(() => _testing = true);
+      try {
+        await ref.read(proxiesActionProvider.notifier).delayTest([current], group.testUrl);
+      } finally {
+        if (mounted) setState(() => _testing = false);
+      }
+      if (!mounted) return;
+      final currentDelay = ref.read(delayProvider(proxyName: now, testUrl: group.testUrl));
+      if (currentDelay == null || currentDelay <= 0) {
+        final tick = _autoTick;
+        if (tick != null) await tick(force: true);
+      }
+    };
 
     ref.listen<int?>(
       delayProvider(proxyName: now, testUrl: group.testUrl),
@@ -390,7 +423,7 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
 
     Future<void> autoSelectOnce() async {
       if (!_autoEnabled) _setAutoEnabled(true);
-      await runAutoSelection();
+      await runAutoSelection(force: true);
     }
 
     final unknownNodes = ordinary.where((p) => countryOf(p.name) == null).toList();
@@ -482,7 +515,7 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
             if (selected != null && mounted) {
               setState(() => _autoCountry = selected);
               _setAutoEnabled(true);
-              await runAutoSelection();
+              await runAutoSelection(force: true);
             }
           },
           child: Container(
@@ -506,7 +539,7 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
           value: _autoEnabled,
           onChanged: _testing ? null : (v) {
             _setAutoEnabled(v);
-            if (v) runAutoSelection();
+            if (v) runAutoSelection(force: true);
           },
         ),
         const SizedBox(height: 8),
