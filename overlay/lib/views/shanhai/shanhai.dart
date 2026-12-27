@@ -299,7 +299,7 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
       await select(best.name);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已选择 $country 最快节点：\${best.name}（$bestDelay ms）')));
+        SnackBar(content: Text('已选择 $country 最快节点：${best.name}（$bestDelay ms）')));
     }
 
     final unknownNodes = ordinary.where((p) => countryOf(p.name) == null).toList();
@@ -329,7 +329,7 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
 
     return _page([
       Text('选节点', style: _t(20, _ink, true)),
-      Text('共 \${nodes.length} 个订阅节点 · 不按入口地址、端口或 SNI 合并', style: _t(12, _sub)),
+      Text('共 ${nodes.length} 个订阅节点 · 不按入口地址、端口或 SNI 合并', style: _t(12, _sub)),
       const SizedBox(height: 12),
       Row(children: [
         Expanded(child: OutlinedButton.icon(onPressed: _testing ? null : runSpeedTest,
