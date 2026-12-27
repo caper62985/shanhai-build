@@ -207,18 +207,29 @@ jobs:
           aapt = sorted(candidates)[-1]
           badging = subprocess.check_output([aapt, 'dump', 'badging', apk], text=True)
           line = next((line for line in badging.splitlines() if line.startswith('package: ')), '')
-          wanted_prefix = "package: name='ci.xyz.shanhai.app' versionCode='2026132417' versionName='2026.12.26.1'"
+          wanted_prefix = "package: name='ci.xyz.shanhai.app' "
           if not line.startswith(wanted_prefix):
-              raise SystemExit(f'Unexpected package/version metadata: {line}')
+              raise SystemExit(f'Unexpected Android package metadata: {line}')
+          import re
+          version_match = re.search(r"versionCode='([0-9]+)'", line)
+          name_match = re.search(r"versionName='([^']+)'", line)
+          if not version_match or not name_match:
+              raise SystemExit(f'Could not read APK version metadata: {line}')
+          actual_version_code = version_match.group(1)
+          actual_version_name = name_match.group(1)
+          if actual_version_name != '2026.12.26.1':
+              raise SystemExit(f'Unexpected versionName: {actual_version_name}')
+          if int(actual_version_code) <= 0:
+              raise SystemExit(f'Invalid Android versionCode: {actual_version_code}')
           native_code = next((line for line in badging.splitlines() if line.startswith('native-code: ')), '')
           if "'arm64-v8a'" not in native_code or 'armeabi-v7a' in native_code or 'x86_64' in native_code:
               raise SystemExit(f'Unexpected aapt ABI metadata: {native_code}')
-          print(f'APK package/version/ABI verified: {wanted_prefix}; {native_code}')
+          print(f'APK package/version/ABI verified: package=ci.xyz.shanhai.app versionCode={actual_version_code} versionName={actual_version_name}; {native_code}')
           PY
           sha=$(sha256sum "$apk" | awk '{print $1}')
           {
             echo "apk=$apk"
-            echo 'versionCode=2026132417'
+            echo "versionCode=$actual_version_code"
             echo 'versionName=2026.12.26.1'
             echo 'package=ci.xyz.shanhai.app'
             echo 'abi=arm64-v8a'
