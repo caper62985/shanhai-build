@@ -19,7 +19,7 @@ void main() {
       groupMembers: groups,
       selectorGroups: selectors,
     );
-    expect(nodes, hasLength(8));
+    expect(nodes, hasLength(9));
     expect(
       nodes,
       containsAll([
@@ -31,6 +31,7 @@ void main() {
         'Singapore A',
         'Singapore B',
         'Hong Kong A',
+        'Auto',
       ]),
     );
   });
@@ -66,14 +67,26 @@ void main() {
     );
   });
 
-  test('does not expand URL-test groups as manually selectable nodes', () {
+  test('keeps URL-test groups selectable as a whole, without exposing internals', () {
+    const nestedGroups = {
+      'GLOBAL': ['Auto'],
+      'Auto': ['Internal A', 'Internal B'],
+    };
+    final candidates = collectSelectableNodeNames(
+      root: 'GLOBAL',
+      groupMembers: nestedGroups,
+      selectorGroups: const {'GLOBAL'},
+    );
+    expect(candidates, ['Auto']);
+    expect(candidates, isNot(contains('Internal A')));
     expect(
-      collectSelectableNodeNames(
+      selectorPathForNode(
         root: 'GLOBAL',
-        groupMembers: groups,
-        selectorGroups: selectors,
+        node: 'Auto',
+        groupMembers: nestedGroups,
+        selectorGroups: const {'GLOBAL'},
       ),
-      isNot(contains('Auto')),
+      ['GLOBAL'],
     );
   });
 
