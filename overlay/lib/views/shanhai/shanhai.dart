@@ -233,7 +233,12 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
     ]);
 
     final now = ref.watch(selectedProxyNameProvider(group.name)) ?? '';
-    final selectorNames = {for (final g in groups) g.name}; // URL-test/fallback groups also contain selectable descendants.
+    // Only Selector groups can be explicitly switched. URL-test groups stay
+    // selectable as a whole; their internal nodes must not be targeted directly.
+    final selectorNames = {
+      for (final g in groups)
+        if (g.type == GroupType.Selector) g.name,
+    };
     final groupMembers = {for (final g in groups) g.name: [for (final p in g.all) p.name]};
 
     // Traverse only the active selector tree; do not collapse entries by
