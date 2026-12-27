@@ -3,6 +3,7 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/services/shanhai_account.dart';
 import 'package:fl_clash/views/shanhai.dart' as account_view;
+import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 
@@ -204,7 +205,27 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
   String? _autoCountry;
   bool _testing = false;
   bool _refreshing = false;
-  bool _freeAutoEnabled = false;
+  bool _autoEnabled = false;
+  Timer? _autoTimer;
+  Future<void> Function({bool force})? _autoTick;
+
+  void _setAutoEnabled(bool enabled) {
+    if (_autoEnabled == enabled) return;
+    setState(() => _autoEnabled = enabled);
+    _autoTimer?.cancel();
+    _autoTimer = null;
+    if (enabled) {
+      _autoTimer = Timer.periodic(const Duration(minutes: 10), (_) {
+        _autoTick?.call(force: false);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _autoTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _refreshSubscription() async {
     if (!ref.read(shanhaiAccountProvider).hasStoredAuth) {
@@ -296,61 +317,79 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('节点测速完成。')));
     }
 
-    Future<void> autoSelect({String? selectedCountry}) async {
-      final country = selectedCountry ?? _autoCountry;
-      if (country == null) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先选择自动优选国家。')));
-        return;
-      }
-      // Include ordinary, residential and home-broadband nodes in the same country race.
-      final candidates = nodes.where((p) => countryOf(p.name) == country).toList();
+    final paidAuto = _isPaidShanhaiAccount(accountState.account, ref.watch(currentProfileProvider));
+
+    Future<void> runAutoSelection({bool force = false, bool quiet = false}) async {
+      if (!_autoEnabled && !force) return;
+      final country = paidAuto ? _autoCountry : null;
+      final candidates = paidAuto
+          ? nodes.where((p) => countryOf(p.name) == country).toList()
+          : nodes;
       if (candidates.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$country 暂无可优选节点。')));
+        if (!quiet && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(paidAuto ? (country == null ? '请先选择自动优选国家。' : '${country} 暂无可优选节点。') : '当前没有可优选节点。')));
+        }
         return;
       }
-      setState(() => _testing = true);
-      await ref.read(proxiesActionProvider.notifier).delayTest(candidates, group.testUrl);
-      if (!mounted) return;
-      int latency(Proxy p) {
-        final value = ref.read(delayProvider(proxyName: p.name, testUrl: group.testUrl));
-        return value != null && value > 0 ? value : 1 << 30;
+      if (_testing) return;
+      if (mounted) setState(() => _testing = true);
+      try {
+        await ref.read(proxiesActionProvider.notifier).delayTest(candidates, group.testUrl);
+        if (!mounted) return;
+        int latency(Proxy p) {
+          final value = ref.read(delayProvider(proxyName: p.name, testUrl: group.testUrl));
+          return value != null && value > 0 ? value : 1 << 30;
+        }
+        final ranked = [...candidates]..sort((a, b) => latency(a).compareTo(latency(b)));
+        final best = ranked.first;
+        final bestDelay = latency(best);
+        if (bestDelay == 1 << 30) {
+          if (!quiet) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(paidAuto ? '${country} 节点测速均未成功，请稍后重试。' : '节点测速均未成功，请稍后重试。')));
+          }
+          return;
+        }
+        final currentIsCandidate = candidates.any((p) => p.name == now);
+        final currentDelay = currentIsCandidate && now.isNotEmpty
+            ? ref.read(delayProvider(proxyName: now, testUrl: group.testUrl))
+            : null;
+        final shouldSwitch = force ||
+            !currentIsCandidate ||
+            currentDelay == null ||
+            currentDelay <= 0 ||
+            (currentDelay - bestDelay > 100);
+        if (shouldSwitch && best.name != now) {
+          await select(best.name);
+          if (!mounted) return;
+          if (!quiet) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text('已切换最快节点：${best.name}（${bestDelay} ms）')));
+          }
+        } else if (!quiet) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('当前节点已足够快，无需切换（当前 ${currentDelay ?? '--'} ms，最快 ${bestDelay} ms）')));
+        }
+      } finally {
+        if (mounted) setState(() => _testing = false);
       }
-      final ranked = [...candidates]..sort((a, b) => latency(a).compareTo(latency(b)));
-      final best = ranked.first;
-      final bestDelay = latency(best);
-      setState(() => _testing = false);
-      if (bestDelay == 1 << 30) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$country 节点测速均未成功，请稍后重试。')));
-        return;
-      }
-      await select(best.name);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已选择 $country 最快节点：${best.name}（$bestDelay ms）')));
     }
 
-    Future<void> autoSelectAll() async {
-      if (!_freeAutoEnabled) return;
-      if (nodes.isEmpty) return;
-      setState(() => _testing = true);
-      await ref.read(proxiesActionProvider.notifier).delayTest(nodes, group.testUrl);
-      if (!mounted) return;
-      int latency(Proxy p) {
-        final value = ref.read(delayProvider(proxyName: p.name, testUrl: group.testUrl));
-        return value != null && value > 0 ? value : 1 << 30;
-      }
-      final ranked = [...nodes]..sort((a, b) => latency(a).compareTo(latency(b)));
-      final best = ranked.first;
-      final bestDelay = latency(best);
-      setState(() => _testing = false);
-      if (bestDelay == 1 << 30) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('节点测速均未成功，请稍后重试。')));
-        return;
-      }
-      await select(best.name);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已自动切换最快节点：${best.name}（${bestDelay} ms）')));
+    _autoTick = ({bool force = false}) => runAutoSelection(force: force, quiet: true);
+
+    ref.listen<int?>(
+      delayProvider(proxyName: now, testUrl: group.testUrl),
+      (previous, next) {
+        if (_autoEnabled && next != null && next <= 0) {
+          _autoTick?.call(force: true);
+        }
+      },
+    );
+
+    Future<void> autoSelectOnce() async {
+      if (!_autoEnabled) _setAutoEnabled(true);
+      await runAutoSelection();
     }
 
     final unknownNodes = ordinary.where((p) => countryOf(p.name) == null).toList();
@@ -398,10 +437,10 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
             contentPadding: EdgeInsets.zero,
             title: Text('自动优选最快节点', style: _t(14, _ink, true)),
             subtitle: Text('在全部节点中测速并自动切换最快节点', style: _t(12, _sub)),
-            value: _freeAutoEnabled,
+            value: _autoEnabled,
             onChanged: _testing ? null : (v) {
-              setState(() => _freeAutoEnabled = v);
-              if (v) autoSelectAll();
+              _setAutoEnabled(v);
+              if (v) runAutoSelection();
             },
           ),
         ] else ...[
@@ -433,7 +472,8 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
             );
             if (selected != null && mounted) {
               setState(() => _autoCountry = selected);
-              await autoSelect(selectedCountry: selected);
+              _setAutoEnabled(true);
+              await runAutoSelection();
             }
           },
           child: Container(
@@ -450,11 +490,18 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
             ]),
           ),
         ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text('每 10 分钟自动优选', style: _t(14, _ink, true)),
+          subtitle: Text('仅当最快节点比当前节点快 100ms 以上才切换', style: _t(12, _sub)),
+          value: _autoEnabled,
+          onChanged: _testing ? null : _setAutoEnabled,
+        ),
         const SizedBox(height: 8),
         SizedBox(width: double.infinity, child: FilledButton.icon(
-          onPressed: _testing ? null : autoSelect,
+          onPressed: _testing ? null : autoSelectOnce,
           icon: const Icon(Icons.auto_awesome),
-          label: const Text('重新测速并选择最快节点'))),
+          label: const Text('立即测速并选择最快节点'))),
         ],
       ])),
       Text('全部节点', style: _t(17, _ink, true)),
@@ -523,14 +570,30 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key);
+    List<_Set> loadedSets = [];
+    String? loadError;
+    try {
+      if (raw != null) {
+        final decoded = jsonDecode(raw);
+        if (decoded is! List) throw const FormatException('保存的分组数据不是列表');
+        loadedSets = [
+          for (final item in decoded)
+            if (item is Map<String, dynamic>) _Set.fromJson(item)
+        ];
+      }
+    } catch (error) {
+      loadError = error.toString();
+    }
     if (!mounted) return;
     setState(() {
       _custom = prefs.getBool(_customKey) ?? true;
-      if (raw != null) {
-        _sets = [for (final j in jsonDecode(raw) as List) _Set.fromJson(j as Map<String, dynamic>)];
-      }
+      _sets = loadedSets;
       _loaded = true;
     });
+    if (loadError != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('读取本地规则分组失败，已安全显示空列表：$loadError')));
+    }
   }
 
   Future<void> _save() async {
@@ -604,9 +667,365 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
         .toLowerCase()
         .split(RegExp(r'[\s,，]+'))
         .map((e) => e.contains('://') ? Uri.tryParse(e)?.host ?? '' : e.split('/').first)
-        .where((e) => RegExp(r'^[a-z0-9.-]+\.[a-z0-9-]+$').hasMatch(e))
+        .where((e) => RegExp(r'^[a-z0-9.-]+\.[a-z0-9-]+
+    setState(() {
+      final set = old ?? _Set('', [], region);
+      if (old == null) _sets.add(set);
+      set
+        ..name = groupName
+        ..domains = domains
+        ..region = region;
+      _apply(set);
+    });
+    await _save();
+  }
+
+  Future<void> _importRulesJson() async {
+    final controller = TextEditingController();
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => _material(AlertDialog(
+        title: const Text('导入规则 JSON'),
+        content: SizedBox(
+          width: 520,
+          child: TextField(
+            controller: controller,
+            minLines: 8,
+            maxLines: 14,
+            decoration: const InputDecoration(
+              hintText: '[{"ruleAction":"DOMAIN_SUFFIX","content":"example.com","ruleTarget":"DIRECT"}]',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text), child: const Text('校验并导入')),
+        ],
+      )),
+    );
+    controller.dispose();
+    if (raw == null || !mounted) return;
+    try {
+      final decoded = jsonDecode(raw);
+      final items = decoded is List
+          ? decoded
+          : decoded is Map && decoded['rules'] is List
+              ? decoded['rules'] as List
+              : throw const FormatException('JSON 顶层必须是数组，或包含 rules 数组的对象。');
+      if (items.isEmpty) throw const FormatException('规则列表为空。');
+      final parsed = <Rule>[];
+      for (var i = 0; i < items.length; i++) {
+        final item = items[i];
+        Rule rule;
+        if (item is String) {
+          rule = Rule.parse(item);
+        } else if (item is Map) {
+          final map = Map<String, Object?>.from(item);
+          rule = Rule.fromJson(map).copyWith(id: snowflake.id);
+        } else {
+          throw FormatException('第 ${i + 1} 条规则格式不正确。');
+        }
+        if (rule.ruleAction == RuleAction.DOMAIN && (rule.content?.trim().isEmpty ?? true)) {
+          throw FormatException('第 ${i + 1} 条规则缺少 content。');
+        }
+        if (rule.ruleTarget?.trim().isEmpty ?? true) {
+          throw FormatException('第 ${i + 1} 条规则缺少 ruleTarget。');
+        }
+        parsed.add(rule.copyWith(id: snowflake.id));
+      }
+      // Validation is complete before writing anything: import is atomic at UI level.
+      ref.read(globalRulesProvider.notifier).putAll(parsed);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('校验通过，已导入 ${parsed.length} 条规则。')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('导入失败，未写入任何规则：${error is FormatException ? error.message : error}')));
+    }
+  }
+
+
+  void _addAi() {
+    setState(() {
+      final set = _Set('🤖 AI 组',
+          ['openai.com', 'chatgpt.com', 'claude.ai', 'anthropic.com', 'gemini.google.com'], '美国');
+      _sets.add(set);
+      _apply(set);
+    });
+    _save();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mode = ref.watch(patchClashConfigProvider.select((s) => s.mode));
+    final lan = ref.watch(networkSettingProvider.select((s) => s.bypassPrivateRoute));
+    ref.watch(groupsProvider);
+    ref.watch(globalRulesProvider);
+    final paid = _isPaidShanhaiAccount(ref.watch(shanhaiAccountProvider).account, ref.watch(currentProfileProvider)) && !_preview;
+
+    return _page([
+      _title('分流规则', '一般不用改；有特殊网站再填'),
+      _box(Column(children: [
+        _switch('规则模式', '国内网站直连，国外网站走节点', mode == Mode.rule,
+            (v) => ref.read(setupActionProvider.notifier).changeMode(v ? Mode.rule : Mode.global)),
+        _switch('自定义规则', '使用下面的分组和网站', _custom, (v) {
+          if (!_loaded) return;
+          setState(() {
+            _custom = v;
+            _sets.forEach(_apply);
+          });
+          _save();
+        }),
+        _switch(
+            '局域网直连',
+            '打印机、路由器等不走节点（重新连接后生效）',
+            lan,
+            (v) => ref
+                .read(networkSettingProvider.notifier)
+                .update((s) => s.copyWith(bypassPrivateRoute: v))),
+      ])),
+      _planTabs(_preview, (v) => setState(() => _preview = v)),
+      if (!paid) _box(Text('常用分组是付费功能，开通后出现', style: _t(14, _sub))),
+      if (paid && _loaded) ...[
+        for (final set in _sets)
+          _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text(set.name, style: _t(16, _ink, true))),
+              TextButton(onPressed: () => _edit(set), child: const Text('修改')),
+              TextButton(
+                onPressed: () {
+                  if (set.ids.isNotEmpty) {
+                    ref.read(globalRulesProvider.notifier).delAll([...set.ids]);
+                  }
+                  setState(() => _sets.remove(set));
+                  _save();
+                },
+                child: const Text('删除'),
+              ),
+            ]),
+            Text(set.domains.join('、'), style: _t(12, _sub)),
+            Wrap(spacing: 8, children: [
+              for (final r in ['自动优选', '直连', for (final x in _regions) x.$2])
+                if (_target(r) != null)
+                  ChoiceChip(
+                    label: Text(r),
+                    selected: set.region == r,
+                    selectedColor: _green,
+                    onSelected: (_) {
+                      setState(() {
+                        set.region = r;
+                        _apply(set);
+                      });
+                      _save();
+                    },
+                  ),
+            ]),
+          ])),
+        if (!_sets.any((s) => s.name.contains('AI')))
+          TextButton(onPressed: _addAi, child: const Text('添加 AI 组')),
+        FilledButton(onPressed: () => _edit(), child: const Text('新建分组或网站规则')),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _importRulesJson,
+          icon: const Icon(Icons.file_upload_outlined),
+          label: const Text('导入规则 JSON'),
+        ),
+      ],
+    ]);
+  }
+}
+
+
+/// Placeholder until a server reports the plan: 山海 subscriptions count as paid.
+bool _isPaid(Profile? p) => p?.realLabel.contains('山海') ?? false;
+
+Widget _planTabs(bool preview, ValueChanged<bool> onChanged) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SegmentedButton<bool>(
+        segments: const [
+          ButtonSegment(value: false, label: Text('当前版本')),
+          ButtonSegment(value: true, label: Text('免费版预览')),
+        ],
+        selected: {preview},
+        onSelectionChanged: (v) => onChanged(v.first),
+      ),
+    );
+
+class ShanhaiMine extends ConsumerWidget {
+  const ShanhaiMine({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accountState = ref.watch(shanhaiAccountProvider);
+    final account = accountState.account;
+    final profile = ref.watch(currentProfileProvider);
+    final planName = account?.planName ??
+        (profile == null ? '免费版' : profile.realLabel);
+    final expiry = account == null || account.expire <= 0
+        ? '—'
+        : DateTime.fromMillisecondsSinceEpoch(account.expire * 1000)
+            .toLocal()
+            .toString()
+            .substring(0, 10);
+    final traffic = account == null || account.total <= 0
+        ? ''
+        : '已用流量 ${_formatMineBytes(account.upload + account.download)} / ${_formatMineBytes(account.total)}';
+
+    return _page([
+      Text('我的', style: _t(22, _ink, true)),
+      const SizedBox(height: 14),
+      _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('当前套餐 · $planName', style: _t(17, _ink, true)),
+        if (account != null) ...[
+          const SizedBox(height: 8),
+          Text('到期时间：$expiry', style: _t(13, _sub)),
+          if (traffic.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text(traffic, style: _t(13, _sub)),
+          ],
+        ] else if (accountState.loading) ...[
+          const SizedBox(height: 8),
+          Text('正在读取会员套餐…', style: _t(13, _sub)),
+        ] else
+          const SizedBox.shrink(),
+      ])),
+      _box(
+        Row(children: [
+          const Icon(Icons.workspace_premium_outlined, color: _green, size: 27),
+          const SizedBox(width: 14),
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(accountState.hasStoredAuth ? '会员中心' : '会员中心 / 登录',
+                  style: _t(17, _ink, true)),
+              const SizedBox(height: 4),
+              Text(
+                account?.email ??
+                    (accountState.hasStoredAuth
+                        ? (accountState.error ?? '已登录，正在同步账号订阅')
+                        : '登录山海账号，自动获取并同步订阅'),
+                style: _t(13, _sub),
+              ),
+            ],
+          )),
+          const Icon(Icons.chevron_right, color: _sub),
+        ]),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const account_view.ShanhaiView(),
+          ),
+        ),
+      ),
+      _box(
+        Row(children: [
+          const Icon(Icons.info_outline, color: _sub, size: 25),
+          const SizedBox(width: 14),
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('关于', style: _t(17, _ink, true)),
+              const SizedBox(height: 4),
+              Text('软件说明、使用须知与开源声明', style: _t(13, _sub)),
+            ],
+          )),
+          const Icon(Icons.chevron_right, color: _sub),
+        ]),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const ShanhaiAboutPage()),
+        ),
+      ),
+    ]);
+  }
+}
+
+class ShanhaiAboutPage extends StatefulWidget {
+  const ShanhaiAboutPage({super.key});
+  @override
+  State<ShanhaiAboutPage> createState() => _ShanhaiAboutPageState();
+}
+
+class _ShanhaiAboutPageState extends State<ShanhaiAboutPage> {
+  bool _checking = false;
+  Future<void> _checkUpdate() async {
+    setState(() => _checking = true);
+    try {
+      final response = await Dio().get<dynamic>(
+        'https://shanhai.xyz.ci/shanhai/update.json',
+        options: Options(responseType: ResponseType.json),
+      );
+      final payload = response.data;
+      final latestCode = payload is Map
+          ? int.tryParse('${payload['versionCode'] ?? payload['version_code'] ?? ''}')
+          : null;
+      final latestName = payload is Map
+          ? (payload['versionName'] ?? payload['version'] ?? '未知版本').toString()
+          : '未知版本';
+      if (!mounted) return;
+      final message = latestCode == null
+          ? '已连接更新服务器，但未识别版本信息。'
+          : latestCode > _shanhaiVersionCode
+              ? '发现新版本：$latestName，请前往山海更新页面下载。'
+              : '当前已是最新版本（$_shanhaiVersionName）。';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('检查更新失败，请检查网络后重试。')),
+      );
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+  @override
+  Widget build(BuildContext context) => _page([
+    _title('关于山海', '软件版本与更新'),
+    _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('山海', style: _t(21, _ink, true)),
+      const SizedBox(height: 8),
+      Text('世界在指尖', style: _t(14, _sub)),
+      const SizedBox(height: 18),
+      Text('软件版本：$_shanhaiVersionName', style: _t(15, _ink, true)),
+      const SizedBox(height: 8),
+      Text('会员登录后，应用会自动读取账号套餐并同步订阅。', style: _t(13, _sub)),
+      const SizedBox(height: 8),
+      Text('开源声明：本应用遵循 GNU GPL-3.0 许可证。', style: _t(13, _sub)),
+    ])),
+    SizedBox(width: double.infinity, child: FilledButton.icon(
+      onPressed: _checking ? null : _checkUpdate,
+      icon: _checking
+          ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+          : const Icon(Icons.system_update_alt),
+      label: Text(_checking ? '正在检查…' : '检查更新'),
+    )),
+    const SizedBox(height: 100),
+  ]);
+}
+
+String _formatMineBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  var value = bytes / 1024;
+  var unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return '${value.toStringAsFixed(value >= 10 ? 1 : 2)} ${units[unit]}';
+}
+).hasMatch(e))
+        .toSet()
         .toList();
-    if (ok != true || !mounted || name.text.trim().isEmpty || domains.isEmpty) return;
+    final groupName = name.text.trim();
+    name.dispose();
+    sites.dispose();
+    if (ok != true || !mounted) return;
+    if (groupName.isEmpty || domains.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('请填写分组名称，并至少添加一个有效网站域名。')));
+      return;
+    }
     setState(() {
       final set = old ?? _Set('', [], region);
       if (old == null) _sets.add(set);
@@ -701,7 +1120,7 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
     final lan = ref.watch(networkSettingProvider.select((s) => s.bypassPrivateRoute));
     ref.watch(groupsProvider);
     ref.watch(globalRulesProvider);
-    final paid = _isPaid(ref.watch(currentProfileProvider)) && !_preview;
+    final paid = _isPaidShanhaiAccount(ref.watch(shanhaiAccountProvider).account, ref.watch(currentProfileProvider)) && !_preview;
 
     return _page([
       _title('分流规则', '一般不用改；有特殊网站再填'),
