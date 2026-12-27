@@ -17,8 +17,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _bg = Color(0xFF1C1E1C), _card = Color(0xFF232523), _ink = Color(0xFFE9E7DD);
 const _sub = Color(0xFF9A9C94), _green = Color(0xFFA8C5A0), _amber = Color(0xFFD9B566);
-const _shanhaiVersionName = '2026.12.27.33';
-const _shanhaiVersionCode = 2026134419;
+const _shanhaiVersionName = '2026.12.27.34';
+const _shanhaiVersionCode = 2026134420;
 
 TextStyle _t(double size, [Color color = _ink, bool bold = false]) => TextStyle(
     fontSize: size, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w400);
@@ -408,9 +408,17 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
           Text(shownName, style: _t(14, proxy.name == now ? _green : _ink, true)),
           if (country != null) Text(country, style: _t(11, _sub)),
         ])),
-        if (proxy.name == now) Text('当前使用', style: _t(11, _green, true))
-        else Text(delay == null ? '--' : '$delay ms',
-          style: _t(13, (delay ?? 0) > 100 ? _amber : _green, true)),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (proxy.name == now)
+              Text('当前使用', style: _t(11, _green, true)),
+            Text(
+              delay == null || delay <= 0 ? '--' : '$delay ms',
+              style: _t(13, (delay ?? 0) > 100 ? _amber : _green, true),
+            ),
+          ],
+        ),
       ]), active: proxy.name == now, onTap: () => select(proxy.name));
     }
 
@@ -873,9 +881,22 @@ class ShanhaiMine extends ConsumerWidget {
             .toLocal()
             .toString()
             .substring(0, 10);
-    final traffic = account == null || account.total <= 0
-        ? ''
-        : '已用流量 ${_formatMineBytes(account.upload + account.download)} / ${_formatMineBytes(account.total)}';
+    final usedBytes = account == null ? 0 : account.upload + account.download;
+    final totalBytes = account?.total ?? 0;
+
+    Future<void> refreshAccount() async {
+      await ref.read(shanhaiAccountProvider.notifier).refresh();
+      if (!context.mounted) return;
+      final latest = ref.read(shanhaiAccountProvider);
+      final message = latest.error ??
+          latest.subscriptionImportStatus ??
+          (latest.account != null
+              ? '套餐、流量与订阅已刷新。'
+              : '刷新失败，请重新登录后重试。');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    }
 
     return _page([
       Text('我的', style: _t(22, _ink, true)),
@@ -885,16 +906,50 @@ class ShanhaiMine extends ConsumerWidget {
         if (account != null) ...[
           const SizedBox(height: 8),
           Text('到期时间：$expiry', style: _t(13, _sub)),
-          if (traffic.isNotEmpty) ...[
-            const SizedBox(height: 5),
-            Text(traffic, style: _t(13, _sub)),
+          const SizedBox(height: 12),
+          Row(children: [
+            Text('已用流量', style: _t(13, _sub)),
+            const Spacer(),
+            Text(
+              '${_formatMineBytes(usedBytes)} / ${totalBytes > 0 ? _formatMineBytes(totalBytes) : '总量暂不可用'}',
+              style: _t(13, _ink, true),
+            ),
+          ]),
+          if (totalBytes > 0) ...[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: (usedBytes / totalBytes).clamp(0.0, 1.0),
+              color: _green,
+              minHeight: 8,
+            ),
           ],
         ] else if (accountState.loading) ...[
           const SizedBox(height: 8),
-          Text('正在读取会员套餐…', style: _t(13, _sub)),
+          Text('正在读取会员套餐与流量…', style: _t(13, _sub)),
+        ] else if (accountState.error != null) ...[
+          const SizedBox(height: 8),
+          Text(accountState.error!, style: _t(13, _amber)),
         ] else
           const SizedBox.shrink(),
+        if (accountState.subscriptionImportStatus != null) ...[
+          const SizedBox(height: 8),
+          Text(accountState.subscriptionImportStatus!, style: _t(12, _sub)),
+        ],
       ])),
+      if (accountState.hasStoredAuth)
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: accountState.loading ? null : refreshAccount,
+            icon: accountState.loading
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh),
+            label: Text(accountState.loading ? '正在刷新套餐、流量与订阅…' : '刷新订阅与流量'),
+          ),
+        ),
       _box(
         Row(children: [
           const Icon(Icons.workspace_premium_outlined, color: _green, size: 27),
