@@ -512,7 +512,7 @@ class ShanhaiRules extends ConsumerStatefulWidget {
 class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
   static const _key = 'shanhai_sets', _customKey = 'shanhai_custom';
   List<_Set> _sets = [];
-  bool _custom = true, _loaded = false;
+  bool _custom = true, _loaded = false, _preview = false;
 
   @override
   void initState() {
@@ -606,12 +606,7 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
         .map((e) => e.contains('://') ? Uri.tryParse(e)?.host ?? '' : e.split('/').first)
         .where((e) => RegExp(r'^[a-z0-9.-]+\.[a-z0-9-]+$').hasMatch(e))
         .toList();
-    if (ok != true || !mounted) return;
-    if (name.text.trim().isEmpty || domains.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请填写分组名称，并至少添加一个有效网站域名。')));
-      return;
-    }
+    if (ok != true || !mounted || name.text.trim().isEmpty || domains.isEmpty) return;
     setState(() {
       final set = old ?? _Set('', [], region);
       if (old == null) _sets.add(set);
@@ -689,6 +684,7 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
     }
   }
 
+
   void _addAi() {
     setState(() {
       final set = _Set('🤖 AI 组',
@@ -705,7 +701,7 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
     final lan = ref.watch(networkSettingProvider.select((s) => s.bypassPrivateRoute));
     ref.watch(groupsProvider);
     ref.watch(globalRulesProvider);
-
+    final paid = _isPaid(ref.watch(currentProfileProvider)) && !_preview;
 
     return _page([
       _title('分流规则', '一般不用改；有特殊网站再填'),
@@ -728,7 +724,9 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
                 .read(networkSettingProvider.notifier)
                 .update((s) => s.copyWith(bypassPrivateRoute: v))),
       ])),
-      if (_loaded) ...[
+      _planTabs(_preview, (v) => setState(() => _preview = v)),
+      if (!paid) _box(Text('常用分组是付费功能，开通后出现', style: _t(14, _sub))),
+      if (paid && _loaded) ...[
         for (final set in _sets)
           _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
@@ -776,6 +774,22 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
     ]);
   }
 }
+
+
+/// Placeholder until a server reports the plan: 山海 subscriptions count as paid.
+bool _isPaid(Profile? p) => p?.realLabel.contains('山海') ?? false;
+
+Widget _planTabs(bool preview, ValueChanged<bool> onChanged) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SegmentedButton<bool>(
+        segments: const [
+          ButtonSegment(value: false, label: Text('当前版本')),
+          ButtonSegment(value: true, label: Text('免费版预览')),
+        ],
+        selected: {preview},
+        onSelectionChanged: (v) => onChanged(v.first),
+      ),
+    );
 
 class ShanhaiMine extends ConsumerWidget {
   const ShanhaiMine({super.key});
