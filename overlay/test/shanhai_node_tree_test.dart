@@ -90,6 +90,14 @@ void main() {
     );
   });
 
+  test('auto selection only switches for a >100ms improvement or failure', () {
+    expect(shouldSwitchAutoNode(currentDelay: 200, bestDelay: 100, currentIsCandidate: true), isFalse);
+    expect(shouldSwitchAutoNode(currentDelay: 201, bestDelay: 100, currentIsCandidate: true), isTrue);
+    expect(shouldSwitchAutoNode(currentDelay: null, bestDelay: 80, currentIsCandidate: true), isTrue);
+    expect(shouldSwitchAutoNode(currentDelay: 250, bestDelay: 90, currentIsCandidate: false), isTrue);
+    expect(shouldSwitchAutoNode(currentDelay: 80, bestDelay: 80, currentIsCandidate: true, force: true), isTrue);
+  });
+
   test('guards against selector cycles', () {
     expect(
       collectSelectableNodeNames(
