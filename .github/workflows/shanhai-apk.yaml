@@ -25,6 +25,9 @@ jobs:
           git -C app apply --check "$GITHUB_WORKSPACE/.github/patches/subscription-refresh.patch"
           git -C app apply "$GITHUB_WORKSPACE/.github/patches/subscription-refresh.patch"
           cp -rv overlay/. app/
+          mkdir -p app/assets
+          cp app/android/app/src/main/res/mipmap-xxxhdpi/shanhai_launcher.webp app/assets/shanhai_logo.webp
+          yq -i '.flutter.assets = ((.flutter.assets // []) + ["assets/shanhai_logo.webp"] | unique)' app/pubspec.yaml
       - name: Set Shanhai Android package and exact build version
         working-directory: app
         shell: bash
