@@ -25,6 +25,8 @@ jobs:
           git -C app apply --check "$GITHUB_WORKSPACE/.github/patches/subscription-refresh.patch"
           git -C app apply "$GITHUB_WORKSPACE/.github/patches/subscription-refresh.patch"
           cp -rv overlay/. app/
+          mkdir -p app/assets/images
+          cp app/android/app/src/main/res/drawable-nodpi/shanhai_brand_logo.jpg app/assets/images/shanhai-brand-logo.jpg
           python3 - <<'PY'
           from pathlib import Path
           import re
