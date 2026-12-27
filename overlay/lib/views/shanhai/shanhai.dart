@@ -6,7 +6,6 @@ import 'package:fl_clash/views/shanhai.dart' as account_view;
 import 'package:fl_clash/views/about.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'package:dio/dio.dart';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/shanhai_node_tree.dart';
