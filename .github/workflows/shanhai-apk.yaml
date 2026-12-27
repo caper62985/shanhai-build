@@ -25,6 +25,94 @@ jobs:
           git -C app apply --check "$GITHUB_WORKSPACE/.github/patches/subscription-refresh.patch"
           git -C app apply "$GITHUB_WORKSPACE/.github/patches/subscription-refresh.patch"
           cp -rv overlay/. app/
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path('app/android/app/src/main/kotlin/com/follow/clash/plugins/ServicePlugin.kt')
+          source = path.read_text()
+          imports = [
+              'import android.content.Context',
+              'import android.net.ConnectivityManager',
+              'import android.net.NetworkCapabilities',
+              'import java.net.HttpURLConnection',
+              'import java.net.URL',
+          ]
+          for item in imports:
+              if item not in source:
+                  source = source.replace('import com.follow.clash.common.GlobalState', item + '\\nimport com.follow.clash.common.GlobalState', 1)
+
+          class_marker = 'class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {'
+          if class_marker not in source:
+              raise SystemExit('ServicePlugin class declaration not found')
+          source = source.replace(class_marker, class_marker + '\\n    private lateinit var appContext: Context', 1)
+
+          attach = re.search(r'(override fun onAttachedToEngine\\([^)]*\\)\\s*\\{)', source)
+          if not attach:
+              raise SystemExit('ServicePlugin onAttachedToEngine not found')
+          if 'appContext = binding.applicationContext' not in source:
+              source = source[:attach.end()] + '\\n        appContext = binding.applicationContext' + source[attach.end():]
+
+          method_marker = '            "probeEndpoint" -> probeEndpoint(call, result)'
+          if method_marker not in source:
+              raise SystemExit('probeEndpoint method dispatch not found')
+          if '"directHttp" -> directHttp(call, result)' not in source:
+              source = source.replace(method_marker, method_marker + '\\n            "directHttp" -> directHttp(call, result)', 1)
+
+          function_marker = '    private fun initialize(result: MethodChannel.Result) {'
+          direct_function = r'''
+              private fun directHttp(call: MethodCall, result: MethodChannel.Result) {
+                  val url = call.argument<String>("url")?.trim().orEmpty()
+                  val method = call.argument<String>("method")?.uppercase() ?: "GET"
+                  val headers = call.argument<Map<String, String>>("headers") ?: emptyMap()
+                  val body = call.argument<String>("body")
+                  if (!url.startsWith("https://") || method !in setOf("GET", "POST")) {
+                      result.error("INVALID_DIRECT_HTTP", "Only HTTPS GET/POST requests are supported", null)
+                      return
+                  }
+                  scope.launch(Dispatchers.IO) {
+                      var connection: HttpURLConnection? = null
+                      try {
+                          val manager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                          val network = manager.allNetworks.firstOrNull { candidate ->
+                              val caps = manager.getNetworkCapabilities(candidate)
+                              caps != null &&
+                                  !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                                  (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                                      caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                                      caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+                          } ?: throw IllegalStateException("No underlying Wi-Fi/mobile network is available")
+                          connection = network.openConnection(URL(url)) as HttpURLConnection
+                          connection.requestMethod = method
+                          connection.connectTimeout = 15000
+                          connection.readTimeout = 20000
+                          connection.instanceFollowRedirects = false
+                          headers.forEach { (key, value) -> connection.setRequestProperty(key, value) }
+                          if (body != null) {
+                              connection.doOutput = true
+                              connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                              connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                          }
+                          val status = connection.responseCode
+                          val stream = if (status >= 400) connection.errorStream else connection.inputStream
+                          val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                          result.success(mapOf("statusCode" to status, "body" to responseText))
+                      } catch (error: Exception) {
+                          result.error("DIRECT_HTTP_FAILED", error.message ?: "Direct network request failed", null)
+                      } finally {
+                          connection?.disconnect()
+                      }
+                  }
+              }
+
+          '''
+          if function_marker not in source:
+              raise SystemExit('ServicePlugin initialize method not found')
+          if 'private fun directHttp(' not in source:
+              source = source.replace(function_marker, direct_function + function_marker, 1)
+          path.write_text(source)
+          print('Installed native HTTPS transport bound to the underlying non-VPN network.')
+          PY
           mkdir -p app/assets
           cp app/android/app/src/main/res/mipmap-xxxhdpi/shanhai_launcher.webp app/assets/shanhai_logo.webp
           yq -i '.flutter.assets = ((.flutter.assets // []) + ["assets/shanhai_logo.webp"] | unique)' app/pubspec.yaml
