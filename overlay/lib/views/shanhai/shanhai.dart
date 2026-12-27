@@ -68,7 +68,7 @@ Widget _page(List<Widget> children) => _material(Material(
             ),
             const SizedBox(width: 10),
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('山海 SH', style: _t(19, _ink, true)),
+              Text('山海', style: _t(19, _ink, true)),
               Text('世界在指尖', style: _t(12, _sub)),
             ]),
           ]),
@@ -185,6 +185,7 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
   String? _autoCountry;
   bool _testing = false;
   bool _refreshing = false;
+  bool _freeAutoEnabled = false;
 
   Future<void> _refreshSubscription() async {
     if (!ref.read(shanhaiAccountProvider).hasStoredAuth) {
@@ -271,8 +272,8 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('节点测速完成。')));
     }
 
-    Future<void> autoSelect() async {
-      final country = _autoCountry;
+    Future<void> autoSelect({String? selectedCountry}) async {
+      final country = selectedCountry ?? _autoCountry;
       if (country == null) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先选择自动优选国家。')));
         return;
@@ -301,6 +302,30 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('已选择 $country 最快节点：${best.name}（$bestDelay ms）')));
+    }
+
+    Future<void> autoSelectAll() async {
+      if (!_freeAutoEnabled) return;
+      if (nodes.isEmpty) return;
+      setState(() => _testing = true);
+      await ref.read(proxiesActionProvider.notifier).delayTest(nodes, group.testUrl);
+      if (!mounted) return;
+      int latency(Proxy p) {
+        final value = ref.read(delayProvider(proxyName: p.name, testUrl: group.testUrl));
+        return value != null && value > 0 ? value : 1 << 30;
+      }
+      final ranked = [...nodes]..sort((a, b) => latency(a).compareTo(latency(b)));
+      final best = ranked.first;
+      final bestDelay = latency(best);
+      setState(() => _testing = false);
+      if (bestDelay == 1 << 30) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('节点测速均未成功，请稍后重试。')));
+        return;
+      }
+      await select(best.name);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已自动切换最快节点：${best.name}（${bestDelay} ms）')));
     }
 
     final unknownNodes = ordinary.where((p) => countryOf(p.name) == null).toList();
@@ -343,6 +368,18 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
       _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('自动优选', style: _t(16, _ink, true)),
         const SizedBox(height: 8),
+        if (ref.watch(shanhaiAccountProvider).account == null) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('自动优选最快节点', style: _t(14, _ink, true)),
+            subtitle: Text('在全部节点中测速并自动切换最快节点', style: _t(12, _sub)),
+            value: _freeAutoEnabled,
+            onChanged: _testing ? null : (v) {
+              setState(() => _freeAutoEnabled = v);
+              if (v) autoSelectAll();
+            },
+          ),
+        ] else ...[
         InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: countryChoices.isEmpty ? null : () async {
@@ -369,7 +406,10 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
                 ),
               ),
             );
-            if (selected != null && mounted) setState(() => _autoCountry = selected);
+            if (selected != null && mounted) {
+              setState(() => _autoCountry = selected);
+              await autoSelect(selectedCountry: selected);
+            }
           },
           child: Container(
             width: double.infinity,
@@ -389,7 +429,8 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
         SizedBox(width: double.infinity, child: FilledButton.icon(
           onPressed: _testing ? null : autoSelect,
           icon: const Icon(Icons.auto_awesome),
-          label: const Text('在所选国家自动选择最快节点'))),
+          label: const Text('重新测速并选择最快节点'))),
+        ],
       ])),
       Text('全部节点', style: _t(17, _ink, true)),
       Text('未识别国家的节点也会显示，并按节点 A、节点 B 编号。', style: _t(12, _sub)),
@@ -446,7 +487,7 @@ class ShanhaiRules extends ConsumerStatefulWidget {
 class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
   static const _key = 'shanhai_sets', _customKey = 'shanhai_custom';
   List<_Set> _sets = [];
-  bool _custom = true, _loaded = false, _preview = false;
+  bool _custom = true, _loaded = false;
 
   @override
   void initState() {
@@ -540,7 +581,12 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
         .map((e) => e.contains('://') ? Uri.tryParse(e)?.host ?? '' : e.split('/').first)
         .where((e) => RegExp(r'^[a-z0-9.-]+\.[a-z0-9-]+$').hasMatch(e))
         .toList();
-    if (ok != true || !mounted || name.text.trim().isEmpty || domains.isEmpty) return;
+    if (ok != true || !mounted) return;
+    if (name.text.trim().isEmpty || domains.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请填写分组名称，并至少添加一个有效网站域名。')));
+      return;
+    }
     setState(() {
       final set = old ?? _Set('', [], region);
       if (old == null) _sets.add(set);
@@ -551,6 +597,71 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
       _apply(set);
     });
     await _save();
+  }
+
+  Future<void> _importRulesJson() async {
+    final controller = TextEditingController();
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => _material(AlertDialog(
+        title: const Text('导入规则 JSON'),
+        content: SizedBox(
+          width: 520,
+          child: TextField(
+            controller: controller,
+            minLines: 8,
+            maxLines: 14,
+            decoration: const InputDecoration(
+              hintText: '[{"ruleAction":"DOMAIN_SUFFIX","content":"example.com","ruleTarget":"DIRECT"}]',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text), child: const Text('校验并导入')),
+        ],
+      )),
+    );
+    if (raw == null || !mounted) return;
+    try {
+      final decoded = jsonDecode(raw);
+      final items = decoded is List
+          ? decoded
+          : decoded is Map && decoded['rules'] is List
+              ? decoded['rules'] as List
+              : throw const FormatException('JSON 顶层必须是数组，或包含 rules 数组的对象。');
+      if (items.isEmpty) throw const FormatException('规则列表为空。');
+      final parsed = <Rule>[];
+      for (var i = 0; i < items.length; i++) {
+        final item = items[i];
+        Rule rule;
+        if (item is String) {
+          rule = Rule.parse(item);
+        } else if (item is Map) {
+          final map = Map<String, Object?>.from(item);
+          rule = Rule.fromJson(map).copyWith(id: snowflake.id);
+        } else {
+          throw FormatException('第 ${i + 1} 条规则格式不正确。');
+        }
+        if (rule.ruleAction == RuleAction.DOMAIN && (rule.content?.trim().isEmpty ?? true)) {
+          throw FormatException('第 ${i + 1} 条规则缺少 content。');
+        }
+        if (rule.ruleTarget?.trim().isEmpty ?? true) {
+          throw FormatException('第 ${i + 1} 条规则缺少 ruleTarget。');
+        }
+        parsed.add(rule.copyWith(id: snowflake.id));
+      }
+      // Validation is complete before writing anything: import is atomic at UI level.
+      ref.read(globalRulesProvider.notifier).putAll(parsed);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('校验通过，已导入 ${parsed.length} 条规则。')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('导入失败，未写入任何规则：${error is FormatException ? error.message : error}')));
+    }
   }
 
   void _addAi() {
@@ -569,7 +680,7 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
     final lan = ref.watch(networkSettingProvider.select((s) => s.bypassPrivateRoute));
     ref.watch(groupsProvider);
     ref.watch(globalRulesProvider);
-    final paid = _isPaid(ref.watch(currentProfileProvider)) && !_preview;
+
 
     return _page([
       _title('分流规则', '一般不用改；有特殊网站再填'),
@@ -592,9 +703,7 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
                 .read(networkSettingProvider.notifier)
                 .update((s) => s.copyWith(bypassPrivateRoute: v))),
       ])),
-      _planTabs(_preview, (v) => setState(() => _preview = v)),
-      if (!paid) _box(Text('常用分组是付费功能，开通后出现', style: _t(14, _sub))),
-      if (paid && _loaded) ...[
+      if (_loaded) ...[
         for (final set in _sets)
           _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
@@ -632,25 +741,16 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
         if (!_sets.any((s) => s.name.contains('AI')))
           TextButton(onPressed: _addAi, child: const Text('添加 AI 组')),
         FilledButton(onPressed: () => _edit(), child: const Text('新建分组或网站规则')),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _importRulesJson,
+          icon: const Icon(Icons.file_upload_outlined),
+          label: const Text('导入规则 JSON'),
+        ),
       ],
     ]);
   }
 }
-
-/// Placeholder until a server reports the plan: 山海 subscriptions count as paid.
-bool _isPaid(Profile? p) => p?.realLabel.contains('山海') ?? false;
-
-Widget _planTabs(bool preview, ValueChanged<bool> onChanged) => Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: SegmentedButton<bool>(
-        segments: const [
-          ButtonSegment(value: false, label: Text('当前版本')),
-          ButtonSegment(value: true, label: Text('免费版预览')),
-        ],
-        selected: {preview},
-        onSelectionChanged: (v) => onChanged(v.first),
-      ),
-    );
 
 class ShanhaiMine extends ConsumerWidget {
   const ShanhaiMine({super.key});
