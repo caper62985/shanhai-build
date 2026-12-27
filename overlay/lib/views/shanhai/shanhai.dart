@@ -175,68 +175,70 @@ const _regions = [
   ('🇨🇳', '中国台湾', r'台湾|🇹🇼|\bTW|Taiwan'),
 ];
 
-final _nodePreview = ValueNotifier(false);
-
-class ShanhaiNodes extends ConsumerWidget {
+class ShanhaiNodes extends ConsumerStatefulWidget {
   const ShanhaiNodes({super.key});
+  @override
+  ConsumerState<ShanhaiNodes> createState() => _ShanhaiNodesState();
+}
+class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
+  String? _autoCountry;
+  bool _testing = false;
+  bool _refreshing = false;
+
+  Future<void> _refreshSubscription() async {
+    if (!ref.read(shanhaiAccountProvider).hasStoredAuth) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先登录山海会员账号。')));
+      return;
+    }
+    setState(() => _refreshing = true);
+    await ref.read(shanhaiAccountProvider.notifier).refresh();
+    if (!mounted) return;
+    final state = ref.read(shanhaiAccountProvider);
+    setState(() => _refreshing = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+      state.subscriptionImportStatus ?? state.error ?? (state.loading ? '正在刷新订阅…' : '订阅刷新完成。')
+    )));
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final groups = ref.watch(groupsProvider);
+    final accountState = ref.watch(shanhaiAccountProvider);
     final group = _mainGroup(groups);
-    if (group == null) {
-      return _page([Text('还没有节点。请到“配置”页导入订阅。', style: _t(15, _sub))]);
-    }
+    if (group == null) return _page([
+      Text('还没有可用节点，请先登录山海会员并同步订阅。', style: _t(15, _sub)),
+      FilledButton.icon(onPressed: _refreshing ? null : _refreshSubscription,
+        icon: const Icon(Icons.refresh), label: const Text('刷新订阅')),
+    ]);
+
     final now = ref.watch(selectedProxyNameProvider(group.name)) ?? '';
-    // Auto mode needs a url-test group inside the main group.
-    final autoNames = {
-      for (final g in groups)
-        if (g.type == GroupType.URLTest) g.name,
-    };
-    final auto = group.all.where((p) => autoNames.contains(p.name)).firstOrNull;
-    // Traverse every reachable selector, not just one nested level.
-    // Membership is resolved by node/group name; server and servername are
-    // deliberately never used as deduplication keys.
+    final selectorNames = {for (final g in groups) if (g.type == GroupType.Selector) g.name};
     final groupNames = {for (final g in groups) g.name};
-    final selectorNames = {
-      for (final g in groups)
-        if (g.type == GroupType.Selector) g.name,
-    };
-    final groupMembers = {
-      for (final g in groups) g.name: [for (final p in g.all) p.name],
-    };
+    final groupMembers = {for (final g in groups) g.name: [for (final p in g.all) p.name]};
+
+    // Read leaf proxies from every group; never deduplicate by endpoint, port or SNI.
     final allByName = <String, Proxy>{};
     for (final g in groups) {
       for (final p in g.all) {
-        if (!groupNames.contains(p.name) &&
-            p.name != 'DIRECT' &&
-            p.name != 'REJECT') {
+        if (!groupNames.contains(p.name) && p.name != 'DIRECT' && p.name != 'REJECT') {
           allByName.putIfAbsent(p.name, () => p);
         }
       }
     }
-    final nodeNames = collectSelectableNodeNames(
-      root: group.name,
-      groupMembers: groupMembers,
-      selectorGroups: selectorNames,
-    );
-    final nodes = nodeNames
-        .map((name) => allByName[name])
-        .whereType<Proxy>()
-        .toList();
+    final nodes = allByName.values.toList();
     int? delayOf(Proxy p) {
       final d = ref.watch(delayProvider(proxyName: p.name, testUrl: group.testUrl));
       return d != null && d > 0 ? d : null;
     }
 
     Future<void> select(String name) async {
-      final path = selectorPathForNode(
-        root: group.name,
-        node: name,
-        groupMembers: groupMembers,
-        selectorGroups: selectorNames,
-      );
-      if (path == null || path.isEmpty) return;
+      final path = selectorPathForNode(root: group.name, node: name,
+        groupMembers: groupMembers, selectorGroups: selectorNames);
+      if (path == null || path.isEmpty) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('节点 $name 当前不在可切换分组中。')));
+        return;
+      }
       final action = ref.read(proxiesActionProvider.notifier);
       for (var i = path.length - 1; i >= 0; i--) {
         final target = i == path.length - 1 ? name : path[i + 1];
@@ -244,140 +246,113 @@ class ShanhaiNodes extends ConsumerWidget {
       }
     }
 
-    final cards = <Widget>[];
-    final displayedNames = <String>{};
-    for (final (flag, label, pattern) in _regions) {
-      final re = RegExp(pattern, caseSensitive: false);
-      final list = nodes
-          .where((p) => re.hasMatch(p.name) && displayedNames.add(p.name))
-          .toList();
-      if (list.isEmpty) continue;
-      final delays = {for (final p in list) p.name: delayOf(p)};
-      list.sort((a, b) => (delays[a.name] ?? 1 << 30).compareTo(delays[b.name] ?? 1 << 30));
-      cards.add(_box(
-        Row(children: [
-          Text(flag, style: _t(25)),
-          const SizedBox(width: 12),
-          Expanded(child: Text(label, style: _t(16, _ink, true))),
-          Text('${list.length} 个节点', style: _t(12, _sub)),
-        ]),
-      ));
-      for (final proxy in list) {
-        final delay = delays[proxy.name];
-        cards.add(_box(
-          Row(children: [
-            Expanded(
-              child: Text(
-                proxy.name,
-                style: _t(14, proxy.name == now ? _green : _ink, true),
-              ),
-            ),
-            if (proxy.name == now)
-              Text('当前使用', style: _t(11, _green, true))
-            else
-              Text(delay == null ? '--' : '${delay} ms',
-                  style: _t(13, (delay ?? 0) > 100 ? _amber : _green, true)),
-          ]),
-          active: proxy.name == now,
-          onTap: () => select(proxy.name),
-        ));
+    String? countryOf(String name) {
+      for (final region in _regions) {
+        if (RegExp(region.$3, caseSensitive: false).hasMatch(name)) return region.$2;
       }
+      return null;
+    }
+    final residential = nodes.where((p) => p.name.contains('住宅')).toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    final ordinary = nodes.where((p) => !p.name.contains('住宅')).toList();
+
+    Future<void> runSpeedTest() async {
+      setState(() => _testing = true);
+      await ref.read(proxiesActionProvider.notifier).delayTest(nodes, group.testUrl);
+      if (!mounted) return;
+      setState(() => _testing = false);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('节点测速完成。')));
     }
 
-    // Names that do not match a known region must still remain visible and
-    // selectable (for example UK, Germany, Canada, or custom provider names).
-    final otherNodes = nodes
-        .where((p) => !displayedNames.contains(p.name))
-        .toList();
-    if (otherNodes.isNotEmpty) {
-      cards.add(_box(
-        Row(children: [
-          Text('🌐', style: _t(25)),
-          const SizedBox(width: 12),
-          Expanded(child: Text('其他地区', style: _t(16, _ink, true))),
-          Text('${otherNodes.length} 个节点', style: _t(12, _sub)),
-        ]),
-      ));
-      for (final proxy in otherNodes) {
-        final delay = delayOf(proxy);
-        cards.add(_box(
-          Row(children: [
-            Expanded(
-              child: Text(
-                proxy.name,
-                style: _t(14, proxy.name == now ? _green : _ink, true),
-              ),
-            ),
-            if (proxy.name == now)
-              Text('当前使用', style: _t(11, _green, true))
-            else
-              Text(delay == null ? '--' : '${delay} ms',
-                  style: _t(13, (delay ?? 0) > 100 ? _amber : _green, true)),
-          ]),
-          active: proxy.name == now,
-          onTap: () => select(proxy.name),
-        ));
+    Future<void> autoSelect() async {
+      final country = _autoCountry;
+      if (country == null) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先选择自动优选国家。')));
+        return;
       }
+      final candidates = ordinary.where((p) => countryOf(p.name) == country).toList();
+      if (candidates.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$country 暂无可优选节点。')));
+        return;
+      }
+      setState(() => _testing = true);
+      await ref.read(proxiesActionProvider.notifier).delayTest(candidates, group.testUrl);
+      if (!mounted) return;
+      int latency(Proxy p) {
+        final value = ref.read(delayProvider(proxyName: p.name, testUrl: group.testUrl));
+        return value != null && value > 0 ? value : 1 << 30;
+      }
+      final ranked = [...candidates]..sort((a, b) => latency(a).compareTo(latency(b)));
+      final best = ranked.first;
+      final bestDelay = latency(best);
+      setState(() => _testing = false);
+      if (bestDelay == 1 << 30) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$country 节点测速均未成功，请稍后重试。')));
+        return;
+      }
+      await select(best.name);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已选择 $country 最快节点：\${best.name}（$bestDelay ms）')));
     }
+
+    Widget nodeCard(Proxy proxy) {
+      final delay = delayOf(proxy);
+      final country = countryOf(proxy.name);
+      return _box(Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(proxy.name, style: _t(14, proxy.name == now ? _green : _ink, true)),
+          if (country != null) Text(country, style: _t(11, _sub)),
+        ])),
+        if (proxy.name == now) Text('当前使用', style: _t(11, _green, true))
+        else Text(delay == null ? '--' : '$delay ms',
+          style: _t(13, (delay ?? 0) > 100 ? _amber : _green, true)),
+      ]), active: proxy.name == now, onTap: () => select(proxy.name));
+    }
+
+    final countryChoices = <String>{
+      for (final p in ordinary) if (countryOf(p.name) != null) countryOf(p.name)!,
+    }.toList()..sort();
 
     return _page([
       Text('选节点', style: _t(20, _ink, true)),
-      Text('共 ${nodes.length} 个节点 · 数字越小越快，点一下即可切换', style: _t(12, _sub)),
-      const SizedBox(height: 14),
-      _box(_switch('自动优选', auto != null ? '自动换最快的节点' : '打开时测速并选一次最快的',
-          auto != null && now == auto.name, (v) async {
-        if (auto != null) {
-          if (v) select(auto.name);
-          if (!v && nodes.isNotEmpty) select(nodes.first.name);
-          return;
-        }
-        await ref.read(proxiesActionProvider.notifier).delayTest(nodes, group.testUrl);
-        if (!context.mounted) return;
-        int ms(Proxy p) {
-          final d = ref.read(delayProvider(proxyName: p.name, testUrl: group.testUrl));
-          return d != null && d > 0 ? d : 1 << 30;
-        }
-
-        final sorted = [...nodes]..sort((a, b) => ms(a).compareTo(ms(b)));
-        if (sorted.isNotEmpty) select(sorted.first.name);
-      })),
-      TextButton(
-        onPressed: () => ref.read(proxiesActionProvider.notifier).delayTest(nodes, group.testUrl),
-        child: Text('测速', style: _t(15, _green, true)),
-      ),
-      if (_isPaid(ref.watch(currentProfileProvider))) ...[
-        Text('家宽出口', style: _t(17, _ink, true)),
-        Text('标准版 / 大流量版可用 · 轻量版不含家宽', style: _t(12, _sub)),
+      Text('共 \${nodes.length} 个订阅节点 · 不按入口地址、端口或 SNI 合并', style: _t(12, _sub)),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(child: OutlinedButton.icon(onPressed: _testing ? null : runSpeedTest,
+          icon: const Icon(Icons.speed), label: Text(_testing ? '测速中…' : '测速全部节点'))),
+        const SizedBox(width: 10),
+        Expanded(child: OutlinedButton.icon(
+          onPressed: _refreshing || accountState.loading ? null : _refreshSubscription,
+          icon: const Icon(Icons.refresh), label: Text(_refreshing ? '刷新中…' : '刷新订阅'))),
+      ]),
+      _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('自动优选', style: _t(16, _ink, true)),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          value: _autoCountry != null && countryChoices.contains(_autoCountry) ? _autoCountry : null,
+          decoration: const InputDecoration(labelText: '选择国家 / 地区',
+            border: OutlineInputBorder(), isDense: true),
+          items: [for (final country in countryChoices)
+            DropdownMenuItem(value: country, child: Text(country))],
+          onChanged: (value) => setState(() => _autoCountry = value),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(width: double.infinity, child: FilledButton.icon(
+          onPressed: _testing ? null : autoSelect,
+          icon: const Icon(Icons.auto_awesome),
+          label: const Text('在所选国家自动选择最快节点'))),
+      ])),
+      Text('全部节点', style: _t(17, _ink, true)),
+      Text('未识别国家的节点也会显示，并按节点 A、节点 B 编号。', style: _t(12, _sub)),
+      for (final proxy in ordinary) nodeCard(proxy),
+      if (residential.isNotEmpty) ...[
         const SizedBox(height: 10),
-        for (final (flag, label, pattern) in _regions.take(2))
-          Builder(builder: (_) {
-            final re = RegExp(pattern, caseSensitive: false);
-            final home = nodes
-                .where((p) => re.hasMatch(p.name) && RegExp(r'家宽|住宅|residential', caseSensitive: false).hasMatch(p.name))
-                .toList();
-            return _box(
-              Row(children: [
-                Text(flag, style: _t(28)),
-                const SizedBox(width: 14),
-                Expanded(child: Text('$label家宽', style: _t(17, _ink, true))),
-                Text(home.isEmpty ? '暂无' : '点一下切换', style: _t(13, _sub)),
-              ]),
-              active: home.any((p) => p.name == now),
-              onTap: home.isEmpty ? null : () => select(home.first.name),
-            );
-          }),
+        Text('住宅节点', style: _t(17, _ink, true)),
+        Text('根据节点名称中的“住宅”识别，统一排在列表底部。', style: _t(12, _sub)),
+        for (final proxy in residential) nodeCard(proxy),
       ],
-      ValueListenableBuilder(
-        valueListenable: _nodePreview,
-        builder: (_, preview, _) => Column(children: [
-          _planTabs(preview, (v) => _nodePreview.value = v),
-          if (preview)
-            _box(Text('免费版可用节点由服务端决定，接入接口后显示', style: _t(14, _sub)))
-          else
-            ...cards,
-        ]),
-      ),
-      if (cards.isEmpty) Text('没有识别到这些地区的节点', style: _t(14, _sub)),
+      if (nodes.isEmpty) Text('当前账号订阅中没有可用节点。', style: _t(14, _sub)),
     ]);
   }
 }
