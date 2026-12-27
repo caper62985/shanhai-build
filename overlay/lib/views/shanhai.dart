@@ -139,7 +139,7 @@ class _ShanhaiViewState extends ConsumerState<ShanhaiView> {
                     child: material.CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(material.Icons.login),
-            label: Text(state.loading ? '正在登录…' : '登录并导入订阅'),
+            label: Text(state.loading ? '正在登录…' : '登录并同步订阅'),
           ),
         ),
       ],
