@@ -40,24 +40,24 @@ jobs:
           ]
           for item in imports:
               if item not in source:
-                  source = source.replace('import com.follow.clash.common.GlobalState', item + '\\nimport com.follow.clash.common.GlobalState', 1)
+                  source = source.replace('import com.follow.clash.common.GlobalState', item + '\nimport com.follow.clash.common.GlobalState', 1)
 
           class_marker = 'class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {'
           if class_marker not in source:
               raise SystemExit('ServicePlugin class declaration not found')
-          source = source.replace(class_marker, class_marker + '\\n    private lateinit var appContext: Context', 1)
+          source = source.replace(class_marker, class_marker + '\n    private lateinit var appContext: Context', 1)
 
-          attach = re.search(r'(override fun onAttachedToEngine\\([^)]*\\)\\s*\\{)', source)
+          attach = re.search(r'(override fun onAttachedToEngine\([^)]*\)\s*\{)', source)
           if not attach:
               raise SystemExit('ServicePlugin onAttachedToEngine not found')
           if 'appContext = binding.applicationContext' not in source:
-              source = source[:attach.end()] + '\\n        appContext = binding.applicationContext' + source[attach.end():]
+              source = source[:attach.end()] + '\n        appContext = binding.applicationContext' + source[attach.end():]
 
           method_marker = '            "probeEndpoint" -> probeEndpoint(call, result)'
           if method_marker not in source:
               raise SystemExit('probeEndpoint method dispatch not found')
           if '"directHttp" -> directHttp(call, result)' not in source:
-              source = source.replace(method_marker, method_marker + '\\n            "directHttp" -> directHttp(call, result)', 1)
+              source = source.replace(method_marker, method_marker + '\n            "directHttp" -> directHttp(call, result)', 1)
 
           function_marker = '    private fun initialize(result: MethodChannel.Result) {'
           direct_function = r'''
