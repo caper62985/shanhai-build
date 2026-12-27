@@ -40,7 +40,7 @@ jobs:
           pubspec_path = Path('pubspec.yaml')
           pubspec, version_count = re.subn(
               r'(?m)^version:.*$',
-              'version: 2026.12.27.32+2026134418',
+              'version: 2026.12.27+2026134418',
               pubspec_path.read_text(),
               count=1,
           )
