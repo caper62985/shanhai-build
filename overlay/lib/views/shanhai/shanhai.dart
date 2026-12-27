@@ -4,6 +4,7 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/services/shanhai_account.dart';
 import 'package:fl_clash/views/shanhai.dart' as account_view;
 import 'dart:convert';
+import 'package:dio/dio.dart';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/shanhai_node_tree.dart';
@@ -835,20 +836,52 @@ class ShanhaiMine extends ConsumerWidget {
         ]),
         onTap: () => showDialog<void>(
           context: context,
-          builder: (dialogContext) => AlertDialog(
+          builder: (dialogContext) => _material(AlertDialog(
             backgroundColor: _card,
             title: Text('关于山海', style: _t(19, _ink, true)),
             content: Text(
-              '山海 SHANHAI\n世界在指尖\n\n本应用基于 FlClash（Concord 内核）二次开发，遵循 GNU GPL-3.0 许可证。\n\n会员登录后，应用会自动读取账号套餐并同步订阅。',
+              '山海\n世界在指尖\n\n软件版本：2026.12.26.1\n\n会员登录后，应用会自动读取账号套餐并同步订阅。\n\n开源声明：本应用遵循 GNU GPL-3.0 许可证。',
               style: _t(14, _sub),
             ),
             actions: [
               TextButton(
+                onPressed: () async {
+                  Navigator.of(dialogContext).pop();
+                  try {
+                    final response = await Dio().get<dynamic>(
+                      'https://shanhai.xyz.ci/shanhai/update.json',
+                      options: Options(responseType: ResponseType.json),
+                    );
+                    final payload = response.data;
+                    final latestCode = payload is Map
+                        ? int.tryParse('${payload['versionCode'] ?? payload['version_code'] ?? ''}')
+                        : null;
+                    final latestName = payload is Map
+                        ? (payload['versionName'] ?? payload['version'] ?? '未知版本').toString()
+                        : '未知版本';
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(latestCode != null && latestCode > 2026134417
+                          ? '发现新版本：$latestName，请前往山海更新页面下载。'
+                          : latestCode != null
+                              ? '当前已是最新版本（$latestName）。'
+                              : '已连接更新服务器，但未识别版本信息。'),
+                    ));
+                  } catch (_) {
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('检查更新失败，请检查网络后重试。')),
+                    );
+                  }
+                },
+                child: const Text('检查更新'),
+              ),
+              TextButton(
                 onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('知道了'),
+                child: const Text('关闭'),
               ),
             ],
-          ),
+          )),
         ),
       ),
     ]);
