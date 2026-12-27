@@ -398,15 +398,18 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
         if (tick != null) await tick(force: true);
         return;
       }
+      var probeFailed = false;
       setState(() => _testing = true);
       try {
         await ref.read(proxiesActionProvider.notifier).delayTest([current], group.testUrl);
+      } catch (_) {
+        probeFailed = true;
       } finally {
         if (mounted) setState(() => _testing = false);
       }
       if (!mounted) return;
       final currentDelay = ref.read(delayProvider(proxyName: now, testUrl: group.testUrl));
-      if (currentDelay == null || currentDelay <= 0) {
+      if (probeFailed || currentDelay == null || currentDelay <= 0) {
         final tick = _autoTick;
         if (tick != null) await tick(force: true);
       }
