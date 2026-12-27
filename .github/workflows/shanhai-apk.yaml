@@ -70,7 +70,7 @@ jobs:
           manifest.write_text(manifest_text)
           for strings_path in Path('android/app/src/main/res').glob('values*/strings.xml'):
             strings_text = strings_path.read_text()
-            strings_text = re.sub(r'(<string\\s+name="app_name"[^>]*>).*?(</string>)', r'\\1山海\\2', strings_text, flags=re.S)
+            strings_text = re.sub(r'(<string\s+name="app_name"[^>]*>).*?(</string>)', r'\1山海\2', strings_text, flags=re.S)
             strings_path.write_text(strings_text)
           print('Configured ci.xyz.shanhai.app, versionName 2026.12.27.32, versionCode 2026134418')
           PY
