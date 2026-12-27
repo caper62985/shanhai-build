@@ -211,8 +211,7 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
   Future<void> Function()? _healthTick;
 
   void _setAutoEnabled(bool enabled) {
-    if (_autoEnabled == enabled) return;
-    setState(() => _autoEnabled = enabled);
+    if (_autoEnabled != enabled) setState(() => _autoEnabled = enabled);
     _autoTimer?.cancel();
     _healthTimer?.cancel();
     _autoTimer = null;
