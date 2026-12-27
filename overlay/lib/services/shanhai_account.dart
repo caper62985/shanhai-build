@@ -1,11 +1,10 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:dio/io.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 const shanhaiPanelApiBaseUrl = 'https://panel.shanhai.xyz.ci/api/v1/';
@@ -74,34 +73,80 @@ class ShanhaiAccount {
   );
 }
 
-Dio _createDirectPanelDio() {
-  final dio = Dio();
-  dio.httpClientAdapter = IOHttpClientAdapter(
-    createHttpClient: () => HttpClient()..findProxy = (_) => 'DIRECT',
-  );
-  return dio;
-}
-
 class ShanhaiPanelApi {
   ShanhaiPanelApi({Dio? dio, String baseUrl = shanhaiPanelApiBaseUrl})
-    : _dio = dio ?? _createDirectPanelDio(),
+    : _dio = dio,
       _baseUrl = baseUrl.endsWith('/') ? baseUrl : '$baseUrl/';
 
-  final Dio _dio;
+  final Dio? _dio;
   final String _baseUrl;
+  static const MethodChannel _directChannel =
+      MethodChannel('ci.xyz.shanhai.app/service');
 
-  Future<String> login(String email, String password) async {
-    try {
-      final response = await _dio.post<dynamic>(
-        '${_baseUrl}passport/auth/login',
-        data: {'email': email, 'password': password},
+  Future<dynamic> _request(
+    String method,
+    String url, {
+    Map<String, dynamic>? data,
+    Map<String, String>? headers,
+    bool authenticationRequired = false,
+  }) async {
+    final dio = _dio;
+    if (dio != null) {
+      final response = await dio.request<dynamic>(
+        url,
+        data: data,
         options: Options(
-          contentType: Headers.jsonContentType,
+          method: method,
+          headers: headers,
+          contentType: data == null ? null : Headers.jsonContentType,
           responseType: ResponseType.json,
           followRedirects: false,
         ),
       );
-      final payload = _unwrap(response.data);
+      return response.data;
+    }
+
+    final response = await _directChannel.invokeMapMethod<String, dynamic>(
+      'directHttp',
+      {
+        'url': url,
+        'method': method,
+        'headers': headers ?? <String, String>{},
+        if (data != null) 'body': jsonEncode(data),
+      },
+    );
+    if (response == null) {
+      throw const ShanhaiAccountException('直连网络请求没有返回结果。');
+    }
+    final status = (response['statusCode'] as num?)?.toInt() ?? 0;
+    final body = response['body']?.toString() ?? '';
+    if (status == 401 || status == 403) {
+      if (authenticationRequired) {
+        throw const ShanhaiAccountException(
+          '登录状态已失效，请重新登录。',
+          authenticationExpired: true,
+        );
+      }
+      throw const ShanhaiAccountException('登录失败，请检查邮箱和密码。');
+    }
+    if (status < 200 || status >= 300) {
+      throw ShanhaiAccountException('服务器请求失败（HTTP $status），请稍后重试。');
+    }
+    try {
+      return jsonDecode(body);
+    } on FormatException {
+      throw const ShanhaiAccountException('服务器返回数据格式无法识别。');
+    }
+  }
+
+  Future<String> login(String email, String password) async {
+    try {
+      final responseData = await _request(
+        'POST',
+        '${_baseUrl}passport/auth/login',
+        data: {'email': email, 'password': password},
+      );
+      final payload = _unwrap(responseData);
       final authData = payload['auth_data'];
       if (authData is! String || authData.trim().isEmpty) {
         throw const ShanhaiAccountException('登录返回数据不完整，请稍后重试。');
@@ -127,17 +172,23 @@ class ShanhaiPanelApi {
     String emailFallback = '',
   }) async {
     try {
-      final options = Options(
-        headers: {'Authorization': authData},
-        responseType: ResponseType.json,
-        followRedirects: false,
-      );
+      final headers = {'Authorization': authData};
       final responses = await Future.wait([
-        _dio.get<dynamic>('${_baseUrl}user/info', options: options),
-        _dio.get<dynamic>('${_baseUrl}user/getSubscribe', options: options),
+        _request(
+          'GET',
+          '${_baseUrl}user/info',
+          headers: headers,
+          authenticationRequired: true,
+        ),
+        _request(
+          'GET',
+          '${_baseUrl}user/getSubscribe',
+          headers: headers,
+          authenticationRequired: true,
+        ),
       ]);
-      final info = _unwrap(responses[0].data);
-      final subscription = _unwrap(responses[1].data);
+      final info = _unwrap(responses[0]);
+      final subscription = _unwrap(responses[1]);
       final plan = _firstNonNull([
         subscription['plan'],
         info['plan'],
