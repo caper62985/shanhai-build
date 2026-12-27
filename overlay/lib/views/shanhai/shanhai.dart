@@ -16,6 +16,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _bg = Color(0xFF1C1E1C), _card = Color(0xFF232523), _ink = Color(0xFFE9E7DD);
 const _sub = Color(0xFF9A9C94), _green = Color(0xFFA8C5A0), _amber = Color(0xFFD9B566);
+const _shanhaiVersionName = '2026.12.27.32';
+const _shanhaiVersionCode = 2026134418;
 
 TextStyle _t(double size, [Color color = _ink, bool bold = false]) => TextStyle(
     fontSize: size, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w400);
@@ -177,6 +179,20 @@ const _regions = [
   ('🇭🇰', '中国香港', r'香港|🇭🇰|\bHK|Hong ?Kong'),
   ('🇨🇳', '中国台湾', r'台湾|🇹🇼|\bTW|Taiwan'),
 ];
+bool _isResidentialNode(Proxy proxy) => RegExp(
+  r'住宅|家宽|家庭宽带|residential|home[ _-]*broadband',
+  caseSensitive: false,
+).hasMatch(proxy.name);
+
+bool _isPaidShanhaiAccount(ShanhaiAccount? account, Profile? profile) {
+  if (account == null) return false;
+  final plan = account.planName.trim().toLowerCase();
+  if (plan.isEmpty || plan == '未提供套餐名称') {
+    return profile?.realLabel.contains('山海') ?? false;
+  }
+  return !RegExp(r'免费|free|试用|trial').hasMatch(plan);
+}
+
 
 // Node page regression fixes: render interpolations and reserve bottom-nav scroll space.
 class ShanhaiNodes extends ConsumerStatefulWidget {
@@ -263,9 +279,9 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
       }
       return null;
     }
-    final residential = nodes.where((p) => p.name.contains('住宅')).toList()
+    final residential = nodes.where(_isResidentialNode).toList()
       ..sort((a, b) => a.name.compareTo(b.name));
-    final ordinary = nodes.where((p) => !p.name.contains('住宅')).toList();
+    final ordinary = nodes.where((p) => !_isResidentialNode(p)).toList();
 
     Future<void> runSpeedTest() async {
       setState(() => _testing = true);
@@ -281,7 +297,8 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先选择自动优选国家。')));
         return;
       }
-      final candidates = ordinary.where((p) => countryOf(p.name) == country).toList();
+      // Include ordinary, residential and home-broadband nodes in the same country race.
+      final candidates = nodes.where((p) => countryOf(p.name) == country).toList();
       if (candidates.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$country 暂无可优选节点。')));
         return;
@@ -353,7 +370,7 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
     }
 
     final countryChoices = <String>{
-      for (final p in ordinary) if (countryOf(p.name) != null) countryOf(p.name)!,
+      for (final p in nodes) if (countryOf(p.name) != null) countryOf(p.name)!,
     }.toList()..sort();
 
     return _page([
@@ -371,7 +388,7 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
       _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('自动优选', style: _t(16, _ink, true)),
         const SizedBox(height: 8),
-        if (ref.watch(shanhaiAccountProvider).account == null) ...[
+        if (!_isPaidShanhaiAccount(accountState.account, ref.watch(currentProfileProvider))) ...[
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text('自动优选最快节点', style: _t(14, _ink, true)),
@@ -834,58 +851,75 @@ class ShanhaiMine extends ConsumerWidget {
           )),
           const Icon(Icons.chevron_right, color: _sub),
         ]),
-        onTap: () => showDialog<void>(
-          context: context,
-          builder: (dialogContext) => _material(AlertDialog(
-            backgroundColor: _card,
-            title: Text('关于山海', style: _t(19, _ink, true)),
-            content: Text(
-              '山海\n世界在指尖\n\n软件版本：2026.12.26.1\n\n会员登录后，应用会自动读取账号套餐并同步订阅。\n\n开源声明：本应用遵循 GNU GPL-3.0 许可证。',
-              style: _t(14, _sub),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () async {
-                  Navigator.of(dialogContext).pop();
-                  try {
-                    final response = await Dio().get<dynamic>(
-                      'https://shanhai.xyz.ci/shanhai/update.json',
-                      options: Options(responseType: ResponseType.json),
-                    );
-                    final payload = response.data;
-                    final latestCode = payload is Map
-                        ? int.tryParse('${payload['versionCode'] ?? payload['version_code'] ?? ''}')
-                        : null;
-                    final latestName = payload is Map
-                        ? (payload['versionName'] ?? payload['version'] ?? '未知版本').toString()
-                        : '未知版本';
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                      content: Text(latestCode != null && latestCode > 2026134417
-                          ? '发现新版本：$latestName，请前往山海更新页面下载。'
-                          : latestCode != null
-                              ? '当前已是最新版本（$latestName）。'
-                              : '已连接更新服务器，但未识别版本信息。'),
-                    ));
-                  } catch (_) {
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('检查更新失败，请检查网络后重试。')),
-                    );
-                  }
-                },
-                child: const Text('检查更新'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('关闭'),
-              ),
-            ],
-          )),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const ShanhaiAboutPage()),
         ),
       ),
     ]);
   }
+}
+
+class ShanhaiAboutPage extends StatefulWidget {
+  const ShanhaiAboutPage({super.key});
+  @override
+  State<ShanhaiAboutPage> createState() => _ShanhaiAboutPageState();
+}
+
+class _ShanhaiAboutPageState extends State<ShanhaiAboutPage> {
+  bool _checking = false;
+  Future<void> _checkUpdate() async {
+    setState(() => _checking = true);
+    try {
+      final response = await Dio().get<dynamic>(
+        'https://shanhai.xyz.ci/shanhai/update.json',
+        options: Options(responseType: ResponseType.json),
+      );
+      final payload = response.data;
+      final latestCode = payload is Map
+          ? int.tryParse('${payload['versionCode'] ?? payload['version_code'] ?? ''}')
+          : null;
+      final latestName = payload is Map
+          ? (payload['versionName'] ?? payload['version'] ?? '未知版本').toString()
+          : '未知版本';
+      if (!mounted) return;
+      final message = latestCode == null
+          ? '已连接更新服务器，但未识别版本信息。'
+          : latestCode > _shanhaiVersionCode
+              ? '发现新版本：$latestName，请前往山海更新页面下载。'
+              : '当前已是最新版本（$_shanhaiVersionName）。';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('检查更新失败，请检查网络后重试。')),
+      );
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+  @override
+  Widget build(BuildContext context) => _page([
+    _title('关于山海', '软件版本与更新'),
+    _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('山海', style: _t(21, _ink, true)),
+      const SizedBox(height: 8),
+      Text('世界在指尖', style: _t(14, _sub)),
+      const SizedBox(height: 18),
+      Text('软件版本：$_shanhaiVersionName', style: _t(15, _ink, true)),
+      const SizedBox(height: 8),
+      Text('会员登录后，应用会自动读取账号套餐并同步订阅。', style: _t(13, _sub)),
+      const SizedBox(height: 8),
+      Text('开源声明：本应用遵循 GNU GPL-3.0 许可证。', style: _t(13, _sub)),
+    ])),
+    SizedBox(width: double.infinity, child: FilledButton.icon(
+      onPressed: _checking ? null : _checkUpdate,
+      icon: _checking
+          ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+          : const Icon(Icons.system_update_alt),
+      label: Text(_checking ? '正在检查…' : '检查更新'),
+    )),
+    const SizedBox(height: 100),
+  ]);
 }
 
 String _formatMineBytes(int bytes) {
