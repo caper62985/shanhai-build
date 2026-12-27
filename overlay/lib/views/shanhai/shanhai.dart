@@ -582,30 +582,14 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key);
-    List<_Set> loadedSets = [];
-    String? loadError;
-    try {
-      if (raw != null) {
-        final decoded = jsonDecode(raw);
-        if (decoded is! List) throw const FormatException('保存的分组数据不是列表');
-        loadedSets = [
-          for (final item in decoded)
-            if (item is Map<String, dynamic>) _Set.fromJson(item)
-        ];
-      }
-    } catch (error) {
-      loadError = error.toString();
-    }
     if (!mounted) return;
     setState(() {
       _custom = prefs.getBool(_customKey) ?? true;
-      _sets = loadedSets;
+      if (raw != null) {
+        _sets = [for (final j in jsonDecode(raw) as List) _Set.fromJson(j as Map<String, dynamic>)];
+      }
       _loaded = true;
     });
-    if (loadError != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('读取本地规则分组失败，已安全显示空列表：$loadError')));
-    }
   }
 
   Future<void> _save() async {
@@ -675,93 +659,24 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
         ),
       )),
     );
-    final groupName = name.text.trim();
-    if (groupName.isEmpty) return;
     final domains = sites.text
         .toLowerCase()
-        .split(RegExp(r'[\\s,，]+'))
+        .split(RegExp(r'[\s,，]+'))
         .map((e) => e.contains('://') ? Uri.tryParse(e)?.host ?? '' : e.split('/').first)
-        .where((e) => RegExp(r'^[a-z0-9.-]+\\.[a-z0-9-]+$').hasMatch(e))
-        .toSet()
+        .where((e) => RegExp(r'^[a-z0-9.-]+\.[a-z0-9-]+$').hasMatch(e))
         .toList();
+    if (ok != true || !mounted || name.text.trim().isEmpty || domains.isEmpty) return;
     setState(() {
       final set = old ?? _Set('', [], region);
       if (old == null) _sets.add(set);
       set
-        ..name = groupName
+        ..name = name.text.trim()
         ..domains = domains
         ..region = region;
       _apply(set);
     });
     await _save();
   }
-
-  Future<void> _importRulesJson() async {
-    final controller = TextEditingController();
-    final raw = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => _material(AlertDialog(
-        title: const Text('导入规则 JSON'),
-        content: SizedBox(
-          width: 520,
-          child: TextField(
-            controller: controller,
-            minLines: 8,
-            maxLines: 14,
-            decoration: const InputDecoration(
-              hintText: '[{"ruleAction":"DOMAIN_SUFFIX","content":"example.com","ruleTarget":"DIRECT"}]',
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text), child: const Text('校验并导入')),
-        ],
-      )),
-    );
-    controller.dispose();
-    if (raw == null || !mounted) return;
-    try {
-      final decoded = jsonDecode(raw);
-      final items = decoded is List
-          ? decoded
-          : decoded is Map && decoded['rules'] is List
-              ? decoded['rules'] as List
-              : throw const FormatException('JSON 顶层必须是数组，或包含 rules 数组的对象。');
-      if (items.isEmpty) throw const FormatException('规则列表为空。');
-      final parsed = <Rule>[];
-      for (var i = 0; i < items.length; i++) {
-        final item = items[i];
-        Rule rule;
-        if (item is String) {
-          rule = Rule.parse(item);
-        } else if (item is Map) {
-          final map = Map<String, Object?>.from(item);
-          rule = Rule.fromJson(map).copyWith(id: snowflake.id);
-        } else {
-          throw FormatException('第 ${i + 1} 条规则格式不正确。');
-        }
-        if (rule.ruleAction == RuleAction.DOMAIN && (rule.content?.trim().isEmpty ?? true)) {
-          throw FormatException('第 ${i + 1} 条规则缺少 content。');
-        }
-        if (rule.ruleTarget?.trim().isEmpty ?? true) {
-          throw FormatException('第 ${i + 1} 条规则缺少 ruleTarget。');
-        }
-        parsed.add(rule.copyWith(id: snowflake.id));
-      }
-      // Validation is complete before writing anything: import is atomic at UI level.
-      ref.read(globalRulesProvider.notifier).putAll(parsed);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('校验通过，已导入 ${parsed.length} 条规则。')));
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('导入失败，未写入任何规则：${error is FormatException ? error.message : error}')));
-    }
-  }
-
 
   void _addAi() {
     setState(() {
@@ -779,7 +694,7 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
     final lan = ref.watch(networkSettingProvider.select((s) => s.bypassPrivateRoute));
     ref.watch(groupsProvider);
     ref.watch(globalRulesProvider);
-    final paid = _isPaidShanhaiAccount(ref.watch(shanhaiAccountProvider).account, ref.watch(currentProfileProvider)) && !_preview;
+    final paid = _isPaid(ref.watch(currentProfileProvider)) && !_preview;
 
     return _page([
       _title('分流规则', '一般不用改；有特殊网站再填'),
@@ -842,17 +757,10 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
         if (!_sets.any((s) => s.name.contains('AI')))
           TextButton(onPressed: _addAi, child: const Text('添加 AI 组')),
         FilledButton(onPressed: () => _edit(), child: const Text('新建分组或网站规则')),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: _importRulesJson,
-          icon: const Icon(Icons.file_upload_outlined),
-          label: const Text('导入规则 JSON'),
-        ),
       ],
     ]);
   }
 }
-
 
 /// Placeholder until a server reports the plan: 山海 subscriptions count as paid.
 bool _isPaid(Profile? p) => p?.realLabel.contains('山海') ?? false;
