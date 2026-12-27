@@ -175,6 +175,7 @@ const _regions = [
   ('🇨🇳', '中国台湾', r'台湾|🇹🇼|\bTW|Taiwan'),
 ];
 
+// Node page regression fixes: render interpolations and reserve bottom-nav scroll space.
 class ShanhaiNodes extends ConsumerStatefulWidget {
   const ShanhaiNodes({super.key});
   @override
