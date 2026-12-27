@@ -628,119 +628,146 @@ Widget _planTabs(bool preview, ValueChanged<bool> onChanged) => Padding(
       ),
     );
 
-class ShanhaiMine extends ConsumerStatefulWidget {
+class ShanhaiMine extends ConsumerWidget {
   const ShanhaiMine({super.key});
 
   @override
-  ConsumerState<ShanhaiMine> createState() => _ShanhaiMineState();
-}
-
-class _ShanhaiMineState extends ConsumerState<ShanhaiMine> {
-  final _link = TextEditingController();
-
-  @override
-  void dispose() {
-    _link.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final profiles = ref.watch(profilesProvider);
-    final currentId = ref.watch(currentProfileIdProvider);
-    final info = ref.watch(currentProfileProvider)?.subscriptionInfo;
+  Widget build(BuildContext context, WidgetRef ref) {
     final accountState = ref.watch(shanhaiAccountProvider);
+    final account = accountState.account;
+    final profile = ref.watch(currentProfileProvider);
+    final planName = account?.planName ??
+        (profile == null ? '免费版' : profile.realLabel);
+    final expiry = account == null || account.expire <= 0
+        ? '—'
+        : DateTime.fromMillisecondsSinceEpoch(account.expire * 1000)
+            .toLocal()
+            .toString()
+            .substring(0, 10);
+    final traffic = account == null || account.total <= 0
+        ? ''
+        : '已用流量 ${_formatMineBytes(account.upload + account.download)} / ${_formatMineBytes(account.total)}';
+
     return _page([
-      _title('我的订阅', '换设备时，把订阅链接粘贴进来就行'),
-      _box(Row(children: [
-        Expanded(
-          child: Text('当前套餐 · ${_isPaid(ref.watch(currentProfileProvider)) ? '标准版' : '免费版'}',
-              style: _t(16, _ink, true)),
+      Row(children: [
+        Container(
+          width: 54,
+          height: 54,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF087EAB), Color(0xFF041B42), Color(0xFF00A99D)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: const Color(0xFF58D8E8), width: 1.2),
+            boxShadow: const [
+              BoxShadow(color: Color(0x5530B9E8), blurRadius: 12),
+            ],
+          ),
+          child: const Text('SH', style: TextStyle(
+            color: Color(0xFF70F4D8),
+            fontSize: 21,
+            fontWeight: FontWeight.w900,
+            fontStyle: FontStyle.italic,
+          )),
         ),
-        if (currentId != null) Text('使用中', style: _t(12, _green, true)),
-      ])),
-      if (info != null && info.total > 0) const ShanhaiHome()._traffic(info),
-      for (final p in profiles)
-        _box(
-          Row(children: [
-            Expanded(child: Text(p.realLabel, style: _t(16, _ink, true))),
-            if (p.id == currentId) const Icon(Icons.check_circle, color: _green),
-          ]),
-          active: p.id == currentId,
-          onTap: () => ref.read(currentProfileIdProvider.notifier).value = p.id,
-        ),
-      _box(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('导入订阅', style: _t(16, _ink, true)),
-        TextField(
-          controller: _link,
-          style: _t(14),
-          decoration: InputDecoration(hintText: '粘贴订阅链接或节点链接', hintStyle: _t(14, _sub)),
-        ),
-        const SizedBox(height: 12),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: _green, foregroundColor: _bg),
-          onPressed: () {
-            final link = _link.text.trim();
-            if (link.isEmpty) return;
-            ref.read(profilesActionProvider.notifier).addProfileFromLink(link);
-            _link.clear();
-          },
-          child: const Text('导入订阅'),
-        ),
+        const SizedBox(width: 14),
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('山海', style: _t(22, _ink, true)),
+          Text('世界在指尖', style: _t(13, _sub)),
+        ]),
+      ]),
+      const SizedBox(height: 24),
+      Text('我的', style: _t(22, _ink, true)),
+      const SizedBox(height: 14),
+      _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('当前套餐 · $planName', style: _t(17, _ink, true)),
+        if (account != null) ...[
+          const SizedBox(height: 8),
+          Text('到期时间：$expiry', style: _t(13, _sub)),
+          if (traffic.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text(traffic, style: _t(13, _sub)),
+          ],
+        ] else if (accountState.loading) ...[
+          const SizedBox(height: 8),
+          Text('正在读取会员套餐…', style: _t(13, _sub)),
+        ] else
+          const SizedBox.shrink(),
       ])),
       _box(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.workspace_premium_outlined, color: _green),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        accountState.hasStoredAuth ? '会员中心' : '会员中心 / 登录',
-                        style: _t(16, _ink, true),
-                      ),
-                      Text(
-                        accountState.account?.email ??
-                            (accountState.hasStoredAuth
-                                ? '已登录，查看套餐并同步订阅'
-                                : '登录山海账号，查看套餐并同步订阅'),
-                        style: _t(12, _sub),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.chevron_right, color: _sub),
-              ],
-            ),
-            if (accountState.hasStoredAuth)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: accountState.loading
-                      ? null
-                      : () => ref.read(shanhaiAccountProvider.notifier).logout(),
-                  icon: const Icon(Icons.logout),
-                  label: const Text('退出登录'),
-                ),
+        Row(children: [
+          const Icon(Icons.workspace_premium_outlined, color: _green, size: 27),
+          const SizedBox(width: 14),
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(accountState.hasStoredAuth ? '会员中心' : '会员中心 / 登录',
+                  style: _t(17, _ink, true)),
+              const SizedBox(height: 4),
+              Text(
+                account?.email ??
+                    (accountState.hasStoredAuth
+                        ? (accountState.error ?? '已登录，正在同步账号订阅')
+                        : '登录山海账号，自动获取并同步订阅'),
+                style: _t(13, _sub),
               ),
-          ],
-        ),
+            ],
+          )),
+          const Icon(Icons.chevron_right, color: _sub),
+        ]),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => const account_view.ShanhaiView(),
           ),
         ),
       ),
-      TextButton(
-        onPressed: () => Navigator.of(context)
-            .push(MaterialPageRoute<void>(builder: (_) => const ToolsView())),
-        child: Text('高级设置', style: _t(14, _sub)),
+      _box(
+        Row(children: [
+          const Icon(Icons.info_outline, color: _sub, size: 25),
+          const SizedBox(width: 14),
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('关于', style: _t(17, _ink, true)),
+              const SizedBox(height: 4),
+              Text('软件说明、使用须知与开源声明', style: _t(13, _sub)),
+            ],
+          )),
+          const Icon(Icons.chevron_right, color: _sub),
+        ]),
+        onTap: () => showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            backgroundColor: _card,
+            title: Text('关于山海', style: _t(19, _ink, true)),
+            content: Text(
+              '山海 SHANHAI\n世界在指尖\n\n本应用基于 FlClash（Concord 内核）二次开发，遵循 GNU GPL-3.0 许可证。\n\n会员登录后，应用会自动读取账号套餐并同步订阅。',
+              style: _t(14, _sub),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('知道了'),
+              ),
+            ],
+          ),
+        ),
       ),
     ]);
   }
+}
+
+String _formatMineBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  var value = bytes / 1024;
+  var unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return '${value.toStringAsFixed(value >= 10 ? 1 : 2)} ${units[unit]}';
 }
