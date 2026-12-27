@@ -59,12 +59,14 @@ Widget _page(List<Widget> children) => _material(Material(
       child: SafeArea(
         child: ListView(padding: const EdgeInsets.all(18), children: [
           Row(children: [
-            Container(
-              width: 40,
-              height: 40,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: _ink, borderRadius: BorderRadius.circular(12)),
-              child: Text('山', style: _t(20, _bg, true)),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.asset(
+                'assets/shanhai_logo.webp',
+                width: 44,
+                height: 44,
+                fit: BoxFit.cover,
+              ),
             ),
             const SizedBox(width: 10),
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
