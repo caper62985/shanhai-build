@@ -17,8 +17,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _bg = Color(0xFF1C1E1C), _card = Color(0xFF232523), _ink = Color(0xFFE9E7DD);
 const _sub = Color(0xFF9A9C94), _green = Color(0xFFA8C5A0), _amber = Color(0xFFD9B566);
-const _shanhaiVersionName = '2026.12.27.34';
-const _shanhaiVersionCode = 2026134420;
+const _shanhaiVersionName = '2026.12.28.35';
+const _shanhaiVersionCode = 2026136421;
 
 TextStyle _t(double size, [Color color = _ink, bool bold = false]) => TextStyle(
     fontSize: size, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w400);
