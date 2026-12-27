@@ -64,3 +64,20 @@ List<String>? selectorPathForNode({
 
   return visit(root);
 }
+
+/// Whether an automatic selector should replace the currently selected node.
+/// A missing/failed current probe or a node outside the candidate pool is an
+/// immediate failover; otherwise require a strict improvement greater than
+/// [minimumImprovementMs] to avoid flapping.
+bool shouldSwitchAutoNode({
+  required int? currentDelay,
+  required int bestDelay,
+  required bool currentIsCandidate,
+  bool force = false,
+  int minimumImprovementMs = 100,
+}) {
+  if (force || !currentIsCandidate || currentDelay == null || currentDelay <= 0) {
+    return true;
+  }
+  return currentDelay - bestDelay > minimumImprovementMs;
+}
