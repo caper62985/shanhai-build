@@ -649,37 +649,6 @@ class ShanhaiMine extends ConsumerWidget {
         : '已用流量 ${_formatMineBytes(account.upload + account.download)} / ${_formatMineBytes(account.total)}';
 
     return _page([
-      Row(children: [
-        Container(
-          width: 54,
-          height: 54,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF087EAB), Color(0xFF041B42), Color(0xFF00A99D)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(15),
-            border: Border.all(color: const Color(0xFF58D8E8), width: 1.2),
-            boxShadow: const [
-              BoxShadow(color: Color(0x5530B9E8), blurRadius: 12),
-            ],
-          ),
-          child: const Text('SH', style: TextStyle(
-            color: Color(0xFF70F4D8),
-            fontSize: 21,
-            fontWeight: FontWeight.w900,
-            fontStyle: FontStyle.italic,
-          )),
-        ),
-        const SizedBox(width: 14),
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('山海', style: _t(22, _ink, true)),
-          Text('世界在指尖', style: _t(13, _sub)),
-        ]),
-      ]),
-      const SizedBox(height: 24),
       Text('我的', style: _t(22, _ink, true)),
       const SizedBox(height: 14),
       _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
