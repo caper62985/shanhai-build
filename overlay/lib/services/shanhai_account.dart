@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -72,9 +74,17 @@ class ShanhaiAccount {
   );
 }
 
+Dio _createDirectPanelDio() {
+  final dio = Dio();
+  dio.httpClientAdapter = IOHttpClientAdapter(
+    createHttpClient: () => HttpClient()..findProxy = (_) => 'DIRECT',
+  );
+  return dio;
+}
+
 class ShanhaiPanelApi {
   ShanhaiPanelApi({Dio? dio, String baseUrl = shanhaiPanelApiBaseUrl})
-    : _dio = dio ?? Dio(),
+    : _dio = dio ?? _createDirectPanelDio(),
       _baseUrl = baseUrl.endsWith('/') ? baseUrl : '$baseUrl/';
 
   final Dio _dio;
