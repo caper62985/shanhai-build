@@ -40,7 +40,7 @@ jobs:
           pubspec_path = Path('pubspec.yaml')
           pubspec, version_count = re.subn(
               r'(?m)^version:.*$',
-              'version: 2026.12.27+2026134419',
+              'version: 2026.12.27+2026134420',
               pubspec_path.read_text(),
               count=1,
           )
@@ -72,7 +72,7 @@ jobs:
             strings_text = strings_path.read_text()
             strings_text = re.sub(r'(<string\s+name="app_name"[^>]*>).*?(</string>)', r'\1山海\2', strings_text, flags=re.S)
             strings_path.write_text(strings_text)
-          print('Configured ci.xyz.shanhai.app, versionName 2026.12.27.33, versionCode 2026134419')
+          print('Configured ci.xyz.shanhai.app, versionName 2026.12.27.34, versionCode 2026134420')
           PY
           mkdir -p dist
       - uses: actions/setup-java@v4
@@ -180,14 +180,14 @@ jobs:
         working-directory: app
         run: |
           set -euo pipefail
-          flutter build apk --release --split-per-abi --target-platform android-arm64 --build-name 2026.12.27.33 --build-number 2026134419 --dart-define-from-file=env.json --dart-define=DEVELOPER=false --verbose
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/Shanhai-2026.12.27.33-arm64-v8a.apk
+          flutter build apk --release --split-per-abi --target-platform android-arm64 --build-name 2026.12.27.34 --build-number 2026134420 --dart-define-from-file=env.json --dart-define=DEVELOPER=false --verbose
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/Shanhai-2026.12.27.34-arm64-v8a.apk
       - name: Verify the exact APK and write SHA-256
         id: verify
         shell: bash
         run: |
           set -euo pipefail
-          apk=app/dist/Shanhai-2026.12.27.33-arm64-v8a.apk
+          apk=app/dist/Shanhai-2026.12.27.34-arm64-v8a.apk
           test -s "$apk"
           count=$(find app/dist -maxdepth 1 -type f -name '*.apk' | wc -l)
           test "$count" -eq 1
@@ -234,7 +234,7 @@ jobs:
               raise SystemExit(f'Could not read APK version metadata: {line}')
           actual_version_code = version_match.group(1)
           actual_version_name = name_match.group(1)
-          if actual_version_name != '2026.12.27.33':
+          if actual_version_name != '2026.12.27.34':
               raise SystemExit(f'Unexpected versionName: {actual_version_name}')
           if int(actual_version_code) <= 0:
               raise SystemExit(f'Invalid Android versionCode: {actual_version_code}')
@@ -255,7 +255,7 @@ jobs:
           {
             echo "apk=$apk"
             echo "versionCode=$version_code"
-            echo 'versionName=2026.12.27.33'
+            echo 'versionName=2026.12.27.34'
             echo 'package=ci.xyz.shanhai.app'
             echo 'abi=arm64-v8a'
             echo "sha256=$sha"
@@ -266,7 +266,7 @@ jobs:
         with:
           name: shanhai-0417-arm64-apk
           path: |
-            app/dist/Shanhai-2026.12.27.33-arm64-v8a.apk
+            app/dist/Shanhai-2026.12.27.34-arm64-v8a.apk
             build-status.txt
           if-no-files-found: error
           retention-days: 30
