@@ -675,11 +675,15 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
         ),
       )),
     );
+    final groupName = name.text.trim();
+    if (groupName.isEmpty) return;
     final domains = sites.text
         .toLowerCase()
-        .split(RegExp(r'[\s,，]+'))
+        .split(RegExp(r'[\\s,，]+'))
         .map((e) => e.contains('://') ? Uri.tryParse(e)?.host ?? '' : e.split('/').first)
-        .where((e) => RegExp(r'^[a-z0-9.-]+\.[a-z0-9-]+
+        .where((e) => RegExp(r'^[a-z0-9.-]+\\.[a-z0-9-]+$').hasMatch(e))
+        .toSet()
+        .toList();
     setState(() {
       final set = old ?? _Set('', [], region);
       if (old == null) _sets.add(set);
