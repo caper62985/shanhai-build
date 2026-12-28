@@ -589,10 +589,10 @@ const _ruleRegions = [..._regions, ('🇹🇼', '中国台湾', r'台湾|🇹�
 
 // Existing sort order keeps the main regions together, then Korea and Taiwan.
 int _nodeRegionRank(Proxy proxy) {
-  final index = _nodeRegions.indexWhere(
+  final index = _regions.indexWhere(
     (region) => RegExp(region.$3, caseSensitive: false).hasMatch(proxy.name),
   );
-  return index < 0 ? _nodeRegions.length : index;
+  return index < 0 ? _regions.length : index;
 }
 
 String _nodeDisplayName(String name, String? regionFlag) {
@@ -748,10 +748,7 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
           .firstOrNull
           ?.name;
     }
-    final main = _mainGroup(
-      groups,
-      preferredName: ref.read(currentProfileProvider)?.currentGroupName,
-    );
+    final main = _mainGroup(groups);
     if (main == null) return null;
     if (normalized == '自动优选') return main.name;
     final residential = _residentialRuleRegions
@@ -1211,16 +1208,14 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
               '自定义规则',
               paid ? '使用下面的分组和网站' : '付费版功能预览 · 免费版不可操作',
               _custom,
-              paid
-                  ? (v) {
-                      if (!_loaded) return;
-                      setState(() {
-                        _custom = v;
-                        _sets.forEach(_apply);
-                      });
-                      _save();
-                    }
-                  : null,
+              (v) {
+                if (!paid || !_loaded) return;
+                setState(() {
+                  _custom = v;
+                  _sets.forEach(_apply);
+                });
+                _save();
+              },
             ),
             _switch(
               '局域网直连',
