@@ -582,6 +582,9 @@ Widget _switch(String title, String hint, bool value, ValueChanged<bool> onChang
       onChanged: onChanged,
     );
 
+const _koreaRegionPattern =
+    r'韩国|韓國|🇰🇷|\bKR\b|\bKR[-_][A-Z]|\bKOR\b|\bKOR[-_][A-Z]|Korea|South\s*Korea|Seoul|首尔|首爾';
+
 const _ruleRegions = [..._regions, ('🇹🇼', '中国台湾', r'台湾|🇹🇼|\bTW|Taiwan')];
 
 // Existing sort order keeps the main regions together, then Korea and Taiwan.
