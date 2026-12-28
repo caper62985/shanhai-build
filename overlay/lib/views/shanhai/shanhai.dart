@@ -698,7 +698,7 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
         .map((e) => e.contains('://') ? Uri.tryParse(e)?.host ?? '' : e.split('/').first)
         .where((e) => RegExp(r'^[a-z0-9.-]+\.[a-z0-9-]+$').hasMatch(e))
         .toList();
-    if (ok != true || !mounted || name.text.trim().isEmpty || domains.isEmpty) return;
+    if (ok != true || !mounted || name.text.trim().isEmpty) return;
     setState(() {
       final set = old ?? _Set('', [], region);
       if (old == null) _sets.add(set);
@@ -711,6 +711,58 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
     await _save();
   }
 
+  List<_Set> _decodeImport(String source) {
+    final decoded = jsonDecode(source);
+    final raw = decoded is List ? decoded : (decoded is Map ? (decoded['groups'] ?? decoded['sets']) : null);
+    if (raw is! List) throw const FormatException('需要分组数组，或包含 groups / sets 的对象。');
+    final result = <_Set>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final name = (item['name'] ?? item['n'] ?? '').toString().trim();
+      final value = item['domains'] ?? item['domain'] ?? item['d'] ?? const [];
+      final domains = value is List ? value.map((e) => e.toString().trim().toLowerCase()).where((e) => e.isNotEmpty).toList() : value.toString().split(RegExp(r'[\\s,，]+')).where((e) => e.isNotEmpty).toList();
+      final region = (item['region'] ?? item['出口'] ?? item['r'] ?? '自动优选').toString().trim();
+      if (name.isNotEmpty) result.add(_Set(name, domains, region.isEmpty ? '自动优选' : region));
+    }
+    if (result.isEmpty) throw const FormatException('没有识别到有效分组。');
+    return result;
+  }
+
+  Future<void> _importRules() async {
+    final controller = TextEditingController();
+    List<_Set>? preview;
+    String? error;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => _material(StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: const Text('高级导入'),
+          content: SizedBox(width: double.maxFinite, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('粘贴已有分组内容。先预览名称、域名和出口，确认无误后再导入。'),
+            TextButton(onPressed: () { controller.text = '{\"groups\":[{\"name\":\"AI 分组\",\"domains\":[\"openai.com\",\"chatgpt.com\"],\"region\":\"美国\"}]}'; setLocal(() { preview = null; error = null; }); }, child: const Text('填入示例')),
+            TextField(controller: controller, minLines: 5, maxLines: 9, decoration: const InputDecoration(labelText: '粘贴导入内容')),
+            if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
+            if (preview != null) Text('预览分组数：' + preview!.length.toString(), style: _t(13, _green, true)),
+            if (preview != null) for (final item in preview!) Text(item.name + ' · ' + item.domains.join('、') + ' · ' + item.region, style: _t(11, _sub)),
+          ])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
+            TextButton(onPressed: () { try { final parsed = _decodeImport(controller.text); setLocal(() { preview = parsed; error = null; }); } catch (e) { setLocal(() { preview = null; error = '格式错误：' + e.toString(); }); } }, child: const Text('预览内容')),
+            FilledButton(onPressed: preview == null ? null : () => Navigator.pop(dialogContext, true), child: const Text('确认导入')),
+          ],
+        ),
+      )),
+    );
+    if (confirmed == true && mounted) {
+      try {
+        final imported = _decodeImport(controller.text);
+        setState(() { for (final item in imported) { final old = _sets.where((s) => s.name == item.name).firstOrNull; if (old == null) { _sets.add(item); _apply(item); } else { old..domains = item.domains..region = item.region; _apply(old); } } });
+        await _save();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('导入完成：' + imported.length.toString() + ' 个分组')));
+      } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('导入失败：' + e.toString()))); }
+    }
+    controller.dispose();
+  }
   void _addAi() {
     setState(() {
       final set = _Set('🤖 AI 组',
@@ -788,8 +840,9 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
             ]),
           ])),
         if (!_sets.any((s) => s.name.contains('AI')))
-          TextButton(onPressed: _addAi, child: const Text('添加 AI 组')),
-        FilledButton(onPressed: () => _edit(), child: const Text('新建分组或网站规则')),
+          TextButton(onPressed: _addAi, child: const Text('添加 AI 分组预设')),
+        OutlinedButton.icon(onPressed: _importRules, icon: const Icon(Icons.file_upload_outlined), label: const Text('导入规则')),
+        FilledButton(onPressed: () => _edit(), child: const Text('新建分组')),
       ],
     ]);
   }
