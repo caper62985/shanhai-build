@@ -115,3 +115,22 @@ Android 仓库的 `overlay/` 是桌面端 workflow 复制/叠加的共享定制�
 - 每次运行都以 GitHub Actions 实际显示的 Run number 为准；失败、取消或重跑均保留各自编号，不回收、不复用。下一次构建使用 GitHub 自动分配的新 Run number。
 - APK 文件名、应用 build-name/build-number、关于页版本和发布记录必须一致，并能对应到具体 Actions Run URL。
 - macOS / Windows 使用各自仓库和 workflow 的 Run number 追踪，不混用 Android APK 版本号。
+
+
+## 8. 2026-12-28 Android priority / 0415 incremental scope
+
+- Android APK is the sole active platform priority; pause macOS and Windows work until Android is stable.
+- User identifies APK 0415 (built previously with Cursor) as the known-good functional reference. Preserve its working behavior and avoid unrelated refactors.
+- Important repository limitation: this repository currently builds pinned upstream FlClash plus the checked-in `overlay/`; no standalone 0415 source branch/tag or source archive is present in this repository. Do not claim a full 0415 source restore. The Library search also did not locate a 0415 source archive. Continue minimal incremental changes to the current overlay unless the original 0415 source tree is supplied/imported.
+- First UI cleanup scope: remove the “导入订阅” section from 我的 (it is already absent in the current `ShanhaiMine` widget); remove the logo from 关于 (still pending as of Run #83); remove FlClash wording from 会员中心 (no such wording appears in the current `ShanhaiView` overlay).
+- Node page: preserve the existing four country choices; add two independent choices, “日本家宽” and “韩国家宽”. They must only match residential/home-broadband nodes in the corresponding country. Keep the current simplified `delayTest` latency-test and auto-selection implementation; do not restore the older more complex test logic.
+- Keep subscription refresh on the direct, non-VPN native HTTP transport; preserve existing node identity rules and Tailscale/Concord.
+
+### Current Android iteration — Run #83
+
+- Current code commit: `a83e55cafa7aba6b56ed86dce0c5ecc2d6b05867`.
+- Node selector commit: `88ff9d68f23bb844ab6eb99d27a1ccf7f7782140`.
+- Run: [#83](https://github.com/caper62985/shanhai-build/actions/runs/52239766547), currently in progress at handoff time.
+- Target app version: `12.28.83` (Run number based).
+- ARM64 split APK versionCode validation accounts for Flutter's observed ARM64 ABI offset of +2000 over the base build number.
+- The push workflow is now limited to workflow, patch, and overlay changes so documentation-only commits do not consume APK run numbers.
