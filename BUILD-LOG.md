@@ -52,3 +52,16 @@ Append a new entry for each meaningful build attempt. Do not erase failed attemp
 - 每次运行都以 GitHub Actions 实际显示的 Run number 为准；失败、取消或重跑均保留各自编号，不回收、不复用。下一次构建使用 GitHub 自动分配的新 Run number。
 - APK 文件名、应用 build-name/build-number、关于页版本和发布记录必须一致，并能对应到具体 Actions Run URL。
 - macOS / Windows 使用各自仓库和 workflow 的 Run number 追踪，不混用 Android APK 版本号。
+
+
+### 2026-12-28 — Android — 12.28.83
+- Requirement: retain the current simplified node latency test; preserve the existing four country choices and add Japan home-broadband / Korea home-broadband as separate paid auto-select options.
+- Source commit: `4fcd70daecd4fef47ad3452605bfb8752ff20e2a`.
+- Change commits: node selector `88ff9d68f23bb844ab6eb99d27a1ccf7f7782140`; workflow/version validation `a83e55cafa7aba6b56ed86dce0c5ecc2d6b05867`.
+- Files changed: `overlay/lib/views/shanhai/shanhai.dart`, `.github/workflows/shanhai-apk.yaml`.
+- Workflow / Run ID / URL: [Run #83 / 52239766547](https://github.com/caper62985/shanhai-build/actions/runs/52239766547).
+- Job status at entry: in progress; overlay application and version setup steps completed successfully.
+- Prior failure: Run #80 built through APK generation but failed artifact verification because the ARM64 split APK versionCode was base build number +2000, while the verifier incorrectly expected the unadjusted base code.
+- Version policy: app versionName is `12.28.<run_number>`; base build number is `20261228<run_number>`; ARM64 split verifier expects base +2000.
+- Artifact / SHA-256 / device test: pending Run #83 completion; device test pending.
+- Next action: verify Run #83 tests/build/artifact; then remove the About-page logo in the upstream AboutView overlay patch and rebuild if not already included.
