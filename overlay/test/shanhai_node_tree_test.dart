@@ -19,7 +19,7 @@ void main() {
       groupMembers: groups,
       selectorGroups: selectors,
     );
-    expect(nodes, hasLength(9));
+    expect(nodes, hasLength(8));
     expect(
       nodes,
       containsAll([
@@ -31,7 +31,6 @@ void main() {
         'Singapore A',
         'Singapore B',
         'Hong Kong A',
-        'Auto',
       ]),
     );
   });
@@ -67,35 +66,15 @@ void main() {
     );
   });
 
-  test('keeps URL-test groups selectable as a whole, without exposing internals', () {
-    const nestedGroups = {
-      'GLOBAL': ['Auto'],
-      'Auto': ['Internal A', 'Internal B'],
-    };
-    final candidates = collectSelectableNodeNames(
-      root: 'GLOBAL',
-      groupMembers: nestedGroups,
-      selectorGroups: const {'GLOBAL'},
-    );
-    expect(candidates, ['Auto']);
-    expect(candidates, isNot(contains('Internal A')));
+  test('does not expand URL-test groups as manually selectable nodes', () {
     expect(
-      selectorPathForNode(
+      collectSelectableNodeNames(
         root: 'GLOBAL',
-        node: 'Auto',
-        groupMembers: nestedGroups,
-        selectorGroups: const {'GLOBAL'},
+        groupMembers: groups,
+        selectorGroups: selectors,
       ),
-      ['GLOBAL'],
+      isNot(contains('Auto')),
     );
-  });
-
-  test('auto selection only switches for a >100ms improvement or failure', () {
-    expect(shouldSwitchAutoNode(currentDelay: 200, bestDelay: 100, currentIsCandidate: true), isFalse);
-    expect(shouldSwitchAutoNode(currentDelay: 201, bestDelay: 100, currentIsCandidate: true), isTrue);
-    expect(shouldSwitchAutoNode(currentDelay: null, bestDelay: 80, currentIsCandidate: true), isTrue);
-    expect(shouldSwitchAutoNode(currentDelay: 250, bestDelay: 90, currentIsCandidate: false), isTrue);
-    expect(shouldSwitchAutoNode(currentDelay: 80, bestDelay: 80, currentIsCandidate: true, force: true), isTrue);
   });
 
   test('guards against selector cycles', () {
