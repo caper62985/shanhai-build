@@ -1,4 +1,5 @@
 name: shanhai-apk
+# Public 0415 validation branch; retain Go/Tailscale build setup.
 on:
   workflow_dispatch:
   push:
