@@ -582,16 +582,105 @@ Widget _switch(String title, String hint, bool value, ValueChanged<bool> onChang
       onChanged: onChanged,
     );
 
+const _ruleRegions = [..._regions, ('🇹🇼', '中国台湾', r'台湾|🇹🇼|\bTW|Taiwan')];
+
+// Existing sort order keeps the main regions together, then Korea and Taiwan.
+int _nodeRegionRank(Proxy proxy) {
+  final index = _nodeRegions.indexWhere(
+    (region) => RegExp(region.$3, caseSensitive: false).hasMatch(proxy.name),
+  );
+  return index < 0 ? _nodeRegions.length : index;
+}
+
+String _nodeDisplayName(String name, String? regionFlag) {
+  if (regionFlag == null) return name;
+  return name.replaceFirst(
+    RegExp('^(?:${RegExp.escape(regionFlag)}\\s*)+'),
+    '',
+  );
+}
+
+int _compareNodesByRegion(Proxy a, Proxy b) {
+  final regionOrder = _nodeRegionRank(a).compareTo(_nodeRegionRank(b));
+  if (regionOrder != 0) return regionOrder;
+  return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+}
+
+const _autoRuleRegions = [
+  ('🇯🇵', '日本自动优选', r'日本|🇯🇵|\bJP|Japan'),
+  ('🇸🇬', '新加坡自动优选', r'新加坡|狮城|獅城|🇸🇬|\bSG|Singapore'),
+  ('🇺🇸', '美国自动优选', r'美国|🇺🇸|\bUS|United States'),
+  ('🇭🇰', '香港自动优选', r'香港|中国香港|🇭🇰|\bHK|Hong ?Kong'),
+];
+
+const _residentialRuleRegions = [
+  ('🇯🇵', '日本住宅', r'日本|🇯🇵|\bJP|Japan'),
+  ('🇰🇷', '韩国住宅', _koreaRegionPattern),
+];
+
+List<String> _ruleChoices() => [
+  '直连',
+  for (final region in _ruleRegions) region.$2,
+  for (final region in _residentialRuleRegions) region.$2,
+];
+
+String _normalizeRuleRegion(String region) => switch (region) {
+  '中国香港' => '香港',
+  '韩国' => '韩国住宅',
+  _ => region,
+};
+
+({List<String> domains, List<String> invalid}) _parseDomains(String input) {
+  final domains = <String>{};
+  final invalid = <String>[];
+  final validDomain = RegExp(
+    r'^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$',
+  );
+  for (final token in input.split(RegExp(r'[\s,，]+'))) {
+    final raw = token.trim();
+    if (raw.isEmpty) continue;
+    final uri = Uri.tryParse(raw.contains('://') ? raw : 'https://$raw');
+    final host = uri?.host.toLowerCase() ?? '';
+    if (validDomain.hasMatch(host)) {
+      domains.add(host);
+    } else {
+      invalid.add(raw);
+    }
+  }
+  return (domains: domains.toList(), invalid: invalid);
+}
+
+bool _isHomeProxy(Proxy proxy) =>
+    RegExp(r'家宽|住宅|residential', caseSensitive: false).hasMatch(proxy.name);
+
+bool _isSpeedTestable(Proxy proxy) => !const {
+  'direct',
+  'reject',
+  'block',
+  'dns',
+}.contains(proxy.type.toLowerCase());
+
+
 class _Set {
-  _Set(this.name, this.domains, this.region, [List<int>? ids]) : ids = ids ?? [];
+  _Set(this.name, this.domains, this.region, [List<int>? ids])
+    : ids = ids ?? [];
   String name;
   List<String> domains;
   String region; // a region label, '直连' or '自动优选'
   List<int> ids;
 
-  Map<String, Object> toJson() => {'n': name, 'd': domains, 'r': region, 'i': ids};
-  static _Set fromJson(Map<String, dynamic> j) => _Set(j['n'] as String,
-      List<String>.from(j['d'] as List), j['r'] as String, List<int>.from(j['i'] as List));
+  Map<String, Object> toJson() => {
+    'n': name,
+    'd': domains,
+    'r': region,
+    'i': ids,
+  };
+  static _Set fromJson(Map<String, dynamic> j) => _Set(
+    j['n'] as String? ?? '',
+    List<String>.from(j['d'] as List? ?? const <String>[]),
+    _normalizeRuleRegion(j['r'] as String? ?? '自动优选'),
+    List<int>.from(j['i'] as List? ?? const <int>[]),
+  );
 }
 
 class ShanhaiRules extends ConsumerStatefulWidget {
@@ -604,7 +693,7 @@ class ShanhaiRules extends ConsumerStatefulWidget {
 class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
   static const _key = 'shanhai_sets', _customKey = 'shanhai_custom';
   List<_Set> _sets = [];
-  bool _custom = true, _loaded = false, _preview = false;
+  bool _custom = true, _loaded = false;
 
   @override
   void initState() {
@@ -619,7 +708,10 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
     setState(() {
       _custom = prefs.getBool(_customKey) ?? true;
       if (raw != null) {
-        _sets = [for (final j in jsonDecode(raw) as List) _Set.fromJson(j as Map<String, dynamic>)];
+        _sets = [
+          for (final j in jsonDecode(raw) as List)
+            _Set.fromJson(j as Map<String, dynamic>),
+        ];
       }
       _loaded = true;
     });
@@ -627,146 +719,460 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
 
   Future<void> _save() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, jsonEncode([for (final s in _sets) s.toJson()]));
+    await prefs.setString(
+      _key,
+      jsonEncode([for (final s in _sets) s.toJson()]),
+    );
     await prefs.setBool(_customKey, _custom);
   }
 
   String? _target(String region) {
-    if (region == '直连') return 'DIRECT';
+    final normalized = _normalizeRuleRegion(region);
+    if (normalized == '直连') return 'DIRECT';
     final groups = ref.read(groupsProvider);
-    final main = _mainGroup(groups);
+    final autoRegion = _autoRuleRegions
+        .where((r) => r.$2 == normalized)
+        .firstOrNull;
+    if (autoRegion != null) {
+      final re = RegExp(autoRegion.$3, caseSensitive: false);
+      return groups
+          .where(
+            (group) =>
+                group.type == GroupType.URLTest &&
+                re.hasMatch(group.name) &&
+                group.all.any(_isSpeedTestable),
+          )
+          .firstOrNull
+          ?.name;
+    }
+    final main = _mainGroup(
+      groups,
+      preferredName: ref.read(currentProfileProvider)?.currentGroupName,
+    );
     if (main == null) return null;
-    if (region == '自动优选') return main.name;
-    final pattern = _regions.where((r) => r.$2 == region).firstOrNull?.$3;
+    if (normalized == '自动优选') return main.name;
+    final residential = _residentialRuleRegions
+        .where((r) => r.$2 == normalized)
+        .firstOrNull;
+    if (residential != null) {
+      final re = RegExp(residential.$3, caseSensitive: false);
+      return main.all
+          .where((proxy) => re.hasMatch(proxy.name) && _isHomeProxy(proxy))
+          .firstOrNull
+          ?.name;
+    }
+    final pattern = _ruleRegions
+        .where((r) => r.$2 == normalized)
+        .firstOrNull
+        ?.$3;
     if (pattern == null) return null;
     final re = RegExp(pattern, caseSensitive: false);
     return main.all.where((p) => re.hasMatch(p.name)).firstOrNull?.name;
   }
 
-  /// Rewrites the rules of one set; a set with no usable target gets none.
+  List<String> _availableRuleChoices() => [
+    for (final choice in _ruleChoices())
+      if (_target(choice) != null) choice,
+  ];
+
+  List<_Set> _decodeImportedRules(String raw) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      throw const FormatException('内容无法读取，请检查是否完整。');
+    }
+    final List<dynamic> groups;
+    if (decoded is List) {
+      groups = decoded;
+    } else if (decoded is Map<String, dynamic> && decoded['groups'] is List) {
+      groups = decoded['groups'] as List<dynamic>;
+    } else if (decoded is Map<String, dynamic> &&
+        (decoded.containsKey('name') || decoded.containsKey('n'))) {
+      groups = [decoded];
+    } else {
+      throw const FormatException('内容中没有找到分组，请检查后重试。');
+    }
+    if (groups.isEmpty) throw const FormatException('请至少添加一个分组。');
+
+    final imported = <_Set>[];
+    final allowedRegions = _ruleChoices().toSet();
+    for (var i = 0; i < groups.length; i++) {
+      final item = groups[i];
+      if (item is! Map<String, dynamic>) {
+        throw FormatException('第 ${i + 1} 组内容无法读取，请检查后重试。');
+      }
+      final rawName = item['name'] ?? item['n'];
+      final rawDomains = item['domains'] ?? item['d'];
+      final rawRegion = item['region'] ?? item['r'];
+      if (rawName is! String || rawName.trim().isEmpty) {
+        throw FormatException('第 ${i + 1} 组缺少分组名称。');
+      }
+      if (rawDomains is! List || rawDomains.any((value) => value is! String)) {
+        throw FormatException('第 ${i + 1} 组的域名内容无法读取。');
+      }
+      if (rawRegion is! String || rawRegion.trim().isEmpty) {
+        throw FormatException('第 ${i + 1} 组缺少出口选择。');
+      }
+      final parsed = _parseDomains(rawDomains.cast<String>().join('\n'));
+      if (parsed.invalid.isNotEmpty) {
+        throw FormatException(
+          '第 ${i + 1} 组含无法识别的域名：${parsed.invalid.join('、')}',
+        );
+      }
+      if (parsed.domains.isEmpty) {
+        throw FormatException('第 ${i + 1} 组至少需要一个域名或网址。');
+      }
+      final regionText = rawRegion.trim();
+      final region = _normalizeRuleRegion(
+        regionText.toUpperCase() == 'DIRECT' ? '直连' : regionText,
+      );
+      if (!allowedRegions.contains(region)) {
+        throw FormatException('第 ${i + 1} 组的出口“$regionText”暂不可用，请选择直连或可用地区。');
+      }
+      imported.add(_Set(rawName.trim(), parsed.domains, region));
+    }
+    return imported;
+  }
+
+  /// If the current config lacks a destination, preserve that set's existing
+  /// rules rather than deleting them before discovering that nothing can replace them.
   void _apply(_Set set) {
+    final target = _custom ? _target(set.region) : null;
+    if (_custom && target == null) return;
     final rules = ref.read(globalRulesProvider.notifier);
     if (set.ids.isNotEmpty) rules.delAll([...set.ids]);
     set.ids = [];
-    final target = _custom ? _target(set.region) : null;
     if (target == null) return;
     for (final domain in set.domains) {
       final id = snowflake.id;
       set.ids.add(id);
-      rules.put(Rule(
-          id: id, ruleAction: RuleAction.DOMAIN_SUFFIX, content: domain, ruleTarget: target));
+      rules.put(
+        Rule(
+          id: id,
+          ruleAction: RuleAction.DOMAIN_SUFFIX,
+          content: domain,
+          ruleTarget: target,
+        ),
+      );
+    }
+  }
+
+  Future<void> _importCustomRules() async {
+    final content = TextEditingController();
+    const sample =
+        '{"groups":[{"name":"AI","domains":["openai.com","chatgpt.com"],"region":"美国"}]}';
+    try {
+      ModalRoute<List<_Set>>? dialogRoute;
+      final imported = await showDialog<List<_Set>>(
+        context: context,
+        builder: (context) {
+          dialogRoute = ModalRoute.of<List<_Set>>(context);
+          var error = '';
+          List<_Set>? preview;
+          return _material(
+            StatefulBuilder(
+              builder: (context, setLocal) => AlertDialog(
+                title: const Text('高级导入'),
+                content: SizedBox(
+                  width: 420,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('粘贴已有的分组内容。先预览名称、域名和出口，确认无误后再导入。'),
+                        const SizedBox(height: 8),
+                        Text(
+                          '示例：AI 分组包含 openai.com 和 chatgpt.com，并使用美国出口。',
+                          style: _t(12, _sub),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            TextButton.icon(
+                              onPressed: () async {
+                                try {
+                                  final file = await picker.pickerFile();
+                                  if (file == null) return;
+                                  if (!file.name.toLowerCase().endsWith(
+                                    '.json',
+                                  )) {
+                                    setLocal(() {
+                                      error = '所选文件格式不支持，请选择有效的规则文件。';
+                                      preview = null;
+                                    });
+                                    return;
+                                  }
+                                  final text = utf8.decode(
+                                    await file.readBytes(),
+                                  );
+                                  setLocal(() {
+                                    content.text = text;
+                                    error = '';
+                                    preview = null;
+                                  });
+                                } catch (_) {
+                                  setLocal(() {
+                                    error = '文件无法读取，请检查文件后重试。';
+                                    preview = null;
+                                  });
+                                }
+                              },
+                              icon: const Icon(Icons.file_open_outlined),
+                              label: const Text('选择文件'),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => setLocal(() {
+                                content.text = sample;
+                                error = '';
+                                preview = null;
+                              }),
+                              icon: const Icon(Icons.auto_awesome_outlined),
+                              label: const Text('填入示例'),
+                            ),
+                          ],
+                        ),
+                        TextField(
+                          controller: content,
+                          minLines: 5,
+                          maxLines: 9,
+                          decoration: const InputDecoration(
+                            labelText: '粘贴导入内容',
+                            hintText: '在这里粘贴需要导入的内容',
+                            alignLabelWithHint: true,
+                          ),
+                          onChanged: (_) => setLocal(() {
+                            error = '';
+                            preview = null;
+                          }),
+                        ),
+                        if (error.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(error, style: _t(12, Colors.redAccent)),
+                        ],
+                        if (preview != null) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: ShapeDecoration(
+                              color: _green.withValues(alpha: 0.08),
+                              shape: RoundedSuperellipseBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '预览：${preview!.length} 个分组',
+                                  style: _t(13, _ink, true),
+                                ),
+                                for (final set in preview!) ...[
+                                  const SizedBox(height: 8),
+                                  Text(set.name, style: _t(13, _ink, true)),
+                                  Text(
+                                    '域名：${set.domains.join('、')}',
+                                    style: _t(12, _sub),
+                                  ),
+                                  Text('出口：${set.region}', style: _t(12, _sub)),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('取消'),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      if (content.text.trim().isEmpty) {
+                        setLocal(() {
+                          error = '请先粘贴需要导入的内容。';
+                          preview = null;
+                        });
+                        return;
+                      }
+                      try {
+                        final decoded = _decodeImportedRules(content.text);
+                        setLocal(() {
+                          preview = decoded;
+                          error = '';
+                        });
+                      } on FormatException catch (e) {
+                        setLocal(() {
+                          preview = null;
+                          error = e.message.toString();
+                        });
+                      } catch (_) {
+                        setLocal(() {
+                          preview = null;
+                          error = '内容无法检查，请确认复制完整后再试。';
+                        });
+                      }
+                    },
+                    child: const Text('预览内容'),
+                  ),
+                  FilledButton(
+                    onPressed: preview == null
+                        ? null
+                        : () => Navigator.pop(context, List<_Set>.of(preview!)),
+                    child: const Text('确认导入'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+      await dialogRoute?.completed;
+      if (imported == null || !mounted) return;
+      setState(() {
+        _sets.addAll(imported);
+        for (final set in imported) {
+          _apply(set);
+        }
+      });
+      await _save();
+    } finally {
+      content.dispose();
     }
   }
 
   Future<void> _edit([_Set? old]) async {
     final name = TextEditingController(text: old?.name);
     final sites = TextEditingController(text: old?.domains.join('\n'));
-    var region = old?.region ?? '自动优选';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => _material(StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: Text(old == null ? '新建分组' : '修改分组'),
-          content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextField(controller: name, decoration: const InputDecoration(labelText: '名称')),
-              TextField(
-                  controller: sites,
-                  maxLines: 4,
-                  decoration: const InputDecoration(labelText: '网站（每行一个）')),
-              DropdownButton<String>(
-                isExpanded: true,
-                value: region,
-                items: [
-                  for (final r in ['自动优选', '直连', for (final x in _regions) x.$2])
-                    DropdownMenuItem(value: r, child: Text(r)),
+    final choices = _availableRuleChoices();
+    var region = _normalizeRuleRegion(old?.region ?? '直连');
+    var error = '';
+    try {
+      ModalRoute<bool>? dialogRoute;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) {
+          dialogRoute = ModalRoute.of<bool>(context);
+          return _material(
+            StatefulBuilder(
+              builder: (context, setLocal) => AlertDialog(
+                title: Text(old == null ? '新建分组' : '修改分组'),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextField(
+                        controller: name,
+                        decoration: const InputDecoration(labelText: '分组名称'),
+                        onChanged: (_) => setLocal(() => error = ''),
+                      ),
+                      TextField(
+                        controller: sites,
+                        maxLines: 4,
+                        decoration: const InputDecoration(
+                          labelText: '域名（每行一个，可留空）',
+                          hintText: '例如：openai.com',
+                          alignLabelWithHint: true,
+                        ),
+                        onChanged: (_) => setLocal(() => error = ''),
+                      ),
+                      if (error.isNotEmpty)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(error, style: _t(12, Colors.redAccent)),
+                        ),
+                      if (old != null && !choices.contains(region))
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            '已保存目标“$region”当前不可选；未选择新目标时会保留。',
+                            style: _t(12, _amber),
+                          ),
+                        ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text('选择出口', style: _t(12, _sub)),
+                      ),
+                      DropdownButton<String>(
+                        isExpanded: true,
+                        value: choices.contains(region) ? region : null,
+                        hint: const Text('选择可用出口'),
+                        items: [
+                          for (final choice in choices)
+                            DropdownMenuItem(
+                              value: choice,
+                              child: Text(choice),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) setLocal(() => region = value);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('取消'),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      if (name.text.trim().isEmpty) {
+                        setLocal(() => error = '请填写分组名称');
+                        return;
+                      }
+                      final parsed = _parseDomains(sites.text);
+                      if (parsed.invalid.isNotEmpty) {
+                        setLocal(
+                          () => error = '无法识别域名：${parsed.invalid.join('、')}',
+                        );
+                        return;
+                      }
+                      Navigator.pop(context, true);
+                    },
+                    child: const Text('保存'),
+                  ),
                 ],
-                onChanged: (v) => setLocal(() => region = v!),
               ),
-            ]),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('保存')),
-          ],
-        ),
-      )),
-    );
-    final domains = sites.text
-        .toLowerCase()
-        .split(RegExp(r'[\s,，]+'))
-        .map((e) => e.contains('://') ? Uri.tryParse(e)?.host ?? '' : e.split('/').first)
-        .where((e) => RegExp(r'^[a-z0-9.-]+\.[a-z0-9-]+$').hasMatch(e))
-        .toList();
-    if (ok != true || !mounted || name.text.trim().isEmpty) return;
-    setState(() {
-      final set = old ?? _Set('', [], region);
-      if (old == null) _sets.add(set);
-      set
-        ..name = name.text.trim()
-        ..domains = domains
-        ..region = region;
-      _apply(set);
-    });
-    await _save();
+            ),
+          );
+        },
+      );
+      await dialogRoute?.completed;
+      if (ok != true || !mounted) return;
+      final parsed = _parseDomains(sites.text);
+      if (name.text.trim().isEmpty || parsed.invalid.isNotEmpty) return;
+      setState(() {
+        final set = old ?? _Set('', [], region);
+        if (old == null) _sets.add(set);
+        set
+          ..name = name.text.trim()
+          ..domains = parsed.domains
+          ..region = region;
+        _apply(set);
+      });
+      await _save();
+    } finally {
+      name.dispose();
+      sites.dispose();
+    }
   }
 
-  List<_Set> _decodeImport(String source) {
-    final decoded = jsonDecode(source);
-    final raw = decoded is List ? decoded : (decoded is Map ? (decoded['groups'] ?? decoded['sets']) : null);
-    if (raw is! List) throw const FormatException('需要分组数组，或包含 groups / sets 的对象。');
-    final result = <_Set>[];
-    for (final item in raw) {
-      if (item is! Map) continue;
-      final name = (item['name'] ?? item['n'] ?? '').toString().trim();
-      final value = item['domains'] ?? item['domain'] ?? item['d'] ?? const [];
-      final domains = value is List ? value.map((e) => e.toString().trim().toLowerCase()).where((e) => e.isNotEmpty).toList() : value.toString().split(RegExp(r'[\\s,，]+')).where((e) => e.isNotEmpty).toList();
-      final region = (item['region'] ?? item['出口'] ?? item['r'] ?? '自动优选').toString().trim();
-      if (name.isNotEmpty) result.add(_Set(name, domains, region.isEmpty ? '自动优选' : region));
-    }
-    if (result.isEmpty) throw const FormatException('没有识别到有效分组。');
-    return result;
-  }
-
-  Future<void> _importRules() async {
-    final controller = TextEditingController();
-    List<_Set>? preview;
-    String? error;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => _material(StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: const Text('高级导入'),
-          content: SizedBox(width: double.maxFinite, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('粘贴已有分组内容。先预览名称、域名和出口，确认无误后再导入。'),
-            TextButton(onPressed: () { controller.text = '{\"groups\":[{\"name\":\"AI 分组\",\"domains\":[\"openai.com\",\"chatgpt.com\"],\"region\":\"美国\"}]}'; setLocal(() { preview = null; error = null; }); }, child: const Text('填入示例')),
-            TextField(controller: controller, minLines: 5, maxLines: 9, decoration: const InputDecoration(labelText: '粘贴导入内容')),
-            if (error != null) Text(error!, style: const TextStyle(color: Colors.redAccent)),
-            if (preview != null) Text('预览分组数：' + preview!.length.toString(), style: _t(13, _green, true)),
-            if (preview != null) for (final item in preview!) Text(item.name + ' · ' + item.domains.join('、') + ' · ' + item.region, style: _t(11, _sub)),
-          ])),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
-            TextButton(onPressed: () { try { final parsed = _decodeImport(controller.text); setLocal(() { preview = parsed; error = null; }); } catch (e) { setLocal(() { preview = null; error = '格式错误：' + e.toString(); }); } }, child: const Text('预览内容')),
-            FilledButton(onPressed: preview == null ? null : () => Navigator.pop(dialogContext, true), child: const Text('确认导入')),
-          ],
-        ),
-      )),
-    );
-    if (confirmed == true && mounted) {
-      try {
-        final imported = _decodeImport(controller.text);
-        setState(() { for (final item in imported) { final old = _sets.where((s) => s.name == item.name).firstOrNull; if (old == null) { _sets.add(item); _apply(item); } else { old..domains = item.domains..region = item.region; _apply(old); } } });
-        await _save();
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('导入完成：' + imported.length.toString() + ' 个分组')));
-      } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('导入失败：' + e.toString()))); }
-    }
-    controller.dispose();
-  }
   void _addAi() {
     setState(() {
-      final set = _Set('🤖 AI 组',
-          ['openai.com', 'chatgpt.com', 'claude.ai', 'anthropic.com', 'gemini.google.com'], '美国');
+      final set = _Set('🤖 AI 组', [
+        'openai.com',
+        'chatgpt.com',
+        'claude.ai',
+        'anthropic.com',
+        'gemini.google.com',
+      ], '美国');
       _sets.add(set);
       _apply(set);
     });
@@ -776,73 +1182,207 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
   @override
   Widget build(BuildContext context) {
     final mode = ref.watch(patchClashConfigProvider.select((s) => s.mode));
-    final lan = ref.watch(networkSettingProvider.select((s) => s.bypassPrivateRoute));
+    final lan = ref.watch(
+      networkSettingProvider.select((s) => s.bypassPrivateRoute),
+    );
     ref.watch(groupsProvider);
     ref.watch(globalRulesProvider);
-    final paid = _isPaid(ref.watch(currentProfileProvider)) && !_preview;
+    final profile = ref.watch(currentProfileProvider);
+    final paid = _isPaid(profile);
+    final ruleChoices = _availableRuleChoices();
 
     return _page([
       _title('分流规则', '一般不用改；有特殊网站再填'),
-      _box(Column(children: [
-        _switch('规则模式', '国内网站直连，国外网站走节点', mode == Mode.rule,
-            (v) => ref.read(setupActionProvider.notifier).changeMode(v ? Mode.rule : Mode.global)),
-        _switch('自定义规则', '使用下面的分组和网站', _custom, (v) {
-          if (!_loaded) return;
-          setState(() {
-            _custom = v;
-            _sets.forEach(_apply);
-          });
-          _save();
-        }),
-        _switch(
-            '局域网直连',
-            '打印机、路由器等不走节点（重新连接后生效）',
-            lan,
-            (v) => ref
-                .read(networkSettingProvider.notifier)
-                .update((s) => s.copyWith(bypassPrivateRoute: v))),
-      ])),
-      _planTabs(_preview, (v) => setState(() => _preview = v)),
-      if (!paid) _box(Text('常用分组是付费功能，开通后出现', style: _t(14, _sub))),
-      if (paid && _loaded) ...[
-        for (final set in _sets)
-          _box(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(child: Text(set.name, style: _t(16, _ink, true))),
-              TextButton(onPressed: () => _edit(set), child: const Text('修改')),
-              TextButton(
-                onPressed: () {
-                  if (set.ids.isNotEmpty) {
-                    ref.read(globalRulesProvider.notifier).delAll([...set.ids]);
-                  }
-                  setState(() => _sets.remove(set));
-                  _save();
-                },
-                child: const Text('删除'),
-              ),
-            ]),
-            Text(set.domains.join('、'), style: _t(12, _sub)),
-            Wrap(spacing: 8, children: [
-              for (final r in ['自动优选', '直连', for (final x in _regions) x.$2])
-                if (_target(r) != null)
-                  ChoiceChip(
-                    label: Text(r),
-                    selected: set.region == r,
-                    selectedColor: _green,
-                    onSelected: (_) {
+      _box(
+        Column(
+          children: [
+            _switch(
+              '规则模式',
+              '国内网站直连，国外网站走节点',
+              mode == Mode.rule,
+              (v) => ref
+                  .read(setupActionProvider.notifier)
+                  .changeMode(v ? Mode.rule : Mode.global),
+            ),
+            _switch(
+              '自定义规则',
+              paid ? '使用下面的分组和网站' : '付费版功能预览 · 免费版不可操作',
+              _custom,
+              paid
+                  ? (v) {
+                      if (!_loaded) return;
                       setState(() {
-                        set.region = r;
-                        _apply(set);
+                        _custom = v;
+                        _sets.forEach(_apply);
                       });
                       _save();
-                    },
+                    }
+                  : null,
+            ),
+            _switch(
+              '局域网直连',
+              '打印机、路由器等不走节点（重新连接后生效）',
+              lan,
+              (v) => ref
+                  .read(networkSettingProvider.notifier)
+                  .update((s) => s.copyWith(bypassPrivateRoute: v)),
+            ),
+          ],
+        ),
+      ),
+      if (_loaded) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text('常用分组 · 出口 IP 分流', style: _t(15, _green, true)),
+              ),
+              Text(paid ? '付费功能' : '付费功能预览', style: _t(12, _sub)),
+              if (!paid) ...[
+                const SizedBox(width: 6),
+                const Icon(Icons.lock_outline, color: _sub, size: 16),
+              ],
+            ],
+          ),
+        ),
+        if (!paid && _sets.isEmpty)
+          Opacity(
+            opacity: 0.48,
+            child: _box(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('按网站分组选择出口地区', style: _t(16, _ink, true)),
+                  const SizedBox(height: 4),
+                  Text('免费版可查看功能；分组和出口选项不可操作', style: _t(12, _sub)),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final r in ruleChoices)
+                        ChoiceChip(
+                          label: Text(r),
+                          selected: false,
+                          onSelected: null,
+                        ),
+                    ],
                   ),
-            ]),
-          ])),
-        if (!_sets.any((s) => s.name.contains('AI')))
-          TextButton(onPressed: _addAi, child: const Text('添加 AI 分组预设')),
-        OutlinedButton.icon(onPressed: _importRules, icon: const Icon(Icons.file_upload_outlined), label: const Text('导入规则')),
-        FilledButton(onPressed: () => _edit(), child: const Text('新建分组')),
+                ],
+              ),
+            ),
+          ),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: paid ? () => _edit() : null,
+            icon: const Icon(Icons.add),
+            label: const Text('新建分组'),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 8),
+          child: Text('按名称、域名和出口设置；每行填写一个域名。', style: _t(12, _sub)),
+        ),
+        for (final set in _sets)
+          Opacity(
+            opacity: paid ? 1 : 0.48,
+            child: _box(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(set.name, style: _t(16, _ink, true)),
+                      ),
+                      if (!paid)
+                        const Padding(
+                          padding: EdgeInsets.only(right: 4),
+                          child: Icon(
+                            Icons.lock_outline,
+                            color: _sub,
+                            size: 16,
+                          ),
+                        ),
+                      TextButton(
+                        onPressed: paid ? () => _edit(set) : null,
+                        child: const Text('修改'),
+                      ),
+                      TextButton(
+                        onPressed: paid
+                            ? () {
+                                if (set.ids.isNotEmpty) {
+                                  ref.read(globalRulesProvider.notifier).delAll(
+                                    [...set.ids],
+                                  );
+                                }
+                                setState(() => _sets.remove(set));
+                                _save();
+                              }
+                            : null,
+                        child: const Text('删除'),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    set.domains.isEmpty ? '尚未添加域名' : set.domains.join('、'),
+                    style: _t(12, _sub),
+                  ),
+                  if (set.domains.isNotEmpty && _target(set.region) == null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '当前配置没有“${set.region}”目标，已保存规则会保留。',
+                        style: _t(12, _amber),
+                      ),
+                    ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final r in ruleChoices)
+                        ChoiceChip(
+                          label: Text(r),
+                          selected: _normalizeRuleRegion(set.region) == r,
+                          selectedColor: _green,
+                          onSelected: paid
+                              ? (_) {
+                                  setState(() {
+                                    set.region = r;
+                                    _apply(set);
+                                  });
+                                  _save();
+                                }
+                              : null,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: EdgeInsets.zero,
+          title: Text('高级操作', style: _t(14, _sub, true)),
+          children: [
+            if (!_sets.any((s) => s.name.contains('AI')))
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: paid ? _addAi : null,
+                  child: const Text('添加 AI 分组预设'),
+                ),
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: paid ? _importCustomRules : null,
+                icon: const Icon(Icons.file_open_outlined),
+                label: const Text('导入规则'),
+              ),
+            ),
+          ],
+        ),
       ],
     ]);
   }
