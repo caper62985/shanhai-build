@@ -308,8 +308,16 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
     }
 
     String? countryOf(String name) {
+      final isResidential = RegExp(
+        r'住宅|家宽|家庭宽带|residential|home[ _-]*broadband',
+        caseSensitive: false,
+      ).hasMatch(name);
       for (final region in _regions) {
-        if (RegExp(region.$3, caseSensitive: false).hasMatch(name)) return region.$2;
+        if (RegExp(region.$3, caseSensitive: false).hasMatch(name)) {
+          if (isResidential && region.$2 == '日本') return '日本家宽';
+          if (isResidential && region.$2 == '韩国') return '韩国家宽';
+          return region.$2;
+        }
       }
       return null;
     }
@@ -457,6 +465,8 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
 
     final countryChoices = <String>{
       for (final p in nodes) if (countryOf(p.name) != null) countryOf(p.name)!,
+      '日本家宽',
+      '韩国家宽',
     }.toList()..sort();
 
     return _page([
