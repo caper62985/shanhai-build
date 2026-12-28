@@ -109,10 +109,9 @@ Android 仓库的 `overlay/` 是桌面端 workflow 复制/叠加的共享定制�
 - 多 Agent 并行时，先确认文件所有权和最新 SHA；避免同时改同一文件。涉及同一功能时先协调再写。
 - 每次结束工作前更新本文件及平台子档案；重要失败也要记录，避免重复踩坑。
 
-## App 版本号规则（正式构建强制执行）
-- Android 正式 App 版本号按对应正式 APK workflow 的运行次数递增，格式为 `MM.DD.RUN`。
-- 例如 2026-12-28 的第 74 次正式 APK workflow 运行，版本号为 `12.28.74`。
-- 只计算正式 App 构建 workflow 的 run number；HANDOFF/README/BUILD-LOG 等文档提交触发的 Actions 运行、桌面端 workflow 运行、测试 workflow、取消的非正式任务均不占用 Android App 版本号。
-- 如某次正式 App 构建失败，该正式构建 run number 仍然消耗，不回收、不复用；下一次正式构建使用下一个 run number，确保版本唯一且可追溯。
-- 开始正式构建前，先查询正式 APK workflow 的最新 run number，并按当日日期生成版本号；不得拿仓库总提交数、跨平台 Actions 次数或其他 workflow 的 run number 代替。
-- 同一正式构建的 APK 文件名、应用 build-name/build-number、关于页版本和发布记录必须一致。若桌面端版本另有约定，单独记录，不擅自套用 Android 版本号。
+## App 版本号规则（按 GitHub Actions Run number）
+- Android APK 版本号直接使用 Android APK 构建 workflow 在 GitHub Actions 页面显示的 Run number，不再另设独立序号，也不人工跳号。
+- 例如该 workflow 显示 Run #77，则本次 APK 版本号使用 `12.28.77`（日期按实际构建日期，末尾数字与 Run number 完全一致）。
+- 每次运行都以 GitHub Actions 实际显示的 Run number 为准；失败、取消或重跑均保留各自编号，不回收、不复用。下一次构建使用 GitHub 自动分配的新 Run number。
+- APK 文件名、应用 build-name/build-number、关于页版本和发布记录必须一致，并能对应到具体 Actions Run URL。
+- macOS / Windows 使用各自仓库和 workflow 的 Run number 追踪，不混用 Android APK 版本号。
