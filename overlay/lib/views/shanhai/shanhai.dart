@@ -1188,7 +1188,8 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
     ref.watch(groupsProvider);
     ref.watch(globalRulesProvider);
     final profile = ref.watch(currentProfileProvider);
-    final paid = _isPaid(profile);
+    final accountState = ref.watch(shanhaiAccountProvider);
+    final paid = _isPaidShanhaiAccount(accountState.account, profile);
     final ruleChoices = _availableRuleChoices();
 
     return _page([
@@ -1386,8 +1387,6 @@ class _ShanhaiRulesState extends ConsumerState<ShanhaiRules> {
   }
 }
 
-/// Placeholder until a server reports the plan: 山海 subscriptions count as paid.
-bool _isPaid(Profile? p) => p?.realLabel.contains('山海') ?? false;
 
 Widget _planTabs(bool preview, ValueChanged<bool> onChanged) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
