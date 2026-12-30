@@ -491,3 +491,14 @@ class ShanhaiAccountNotifier extends Notifier<ShanhaiAccountState> {
         uri.host.isNotEmpty;
   }
 }
+
+// Compatibility adapter: the pinned FlClash revision exposes URL import as
+// addProfileFormURL rather than importProfileFromLinkSilently.
+extension ShanhaiProfilesActionImport on ProfilesAction {
+  Future<void> importProfileFromLinkSilently(
+    String link, {
+    String? label,
+  }) async {
+    await addProfileFormURL(link);
+  }
+}
