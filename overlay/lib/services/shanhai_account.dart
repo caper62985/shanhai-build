@@ -499,6 +499,6 @@ extension ShanhaiProfilesActionImport on ProfilesAction {
     String link, {
     String? label,
   }) async {
-    await addProfileFormURL(link);
+    await addProfileFromLink(link, label: label);
   }
 }
