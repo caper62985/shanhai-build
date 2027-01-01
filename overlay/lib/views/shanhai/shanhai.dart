@@ -64,7 +64,7 @@ Widget _page(List<Widget> children) => _material(Material(
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
               child: Image.asset(
-                'assets/shanhai_logo.webp',
+                'assets/yunji-brand.jpg',
                 width: 44,
                 height: 44,
                 fit: BoxFit.cover,
@@ -72,7 +72,7 @@ Widget _page(List<Widget> children) => _material(Material(
             ),
             const SizedBox(width: 10),
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('山海', style: _t(19, _ink, true)),
+              Text('云际', style: _t(19, _ink, true)),
               Text('世界在指尖', style: _t(12, _sub)),
             ]),
           ]),
@@ -184,10 +184,10 @@ bool _isResidentialNode(Proxy proxy) => RegExp(
 ).hasMatch(proxy.name);
 
 bool _isPaidShanhaiAccount(ShanhaiAccount? account, Profile? profile) {
-  if (account == null) return profile?.realLabel.contains('山海') ?? false;
+  if (account == null) return profile?.realLabel.contains('云际') ?? false;
   final plan = account.planName.trim().toLowerCase();
   if (plan.isEmpty || plan == '未提供套餐名称') {
-    return profile?.realLabel.contains('山海') ?? false;
+    return profile?.realLabel.contains('云际') ?? false;
   }
   return !RegExp(r'免费|free|试用|trial').hasMatch(plan);
 }
@@ -237,7 +237,7 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
 
   Future<void> _refreshSubscription() async {
     if (!ref.read(shanhaiAccountProvider).hasStoredAuth) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先登录山海会员账号。')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先登录云际会员账号。')));
       return;
     }
     setState(() => _refreshing = true);
@@ -256,7 +256,7 @@ class _ShanhaiNodesState extends ConsumerState<ShanhaiNodes> {
     final accountState = ref.watch(shanhaiAccountProvider);
     final group = _mainGroup(groups);
     if (group == null) return _page([
-      Text('还没有可用节点，请先登录山海会员并同步订阅。', style: _t(15, _sub)),
+      Text('还没有可用节点，请先登录云际会员并同步订阅。', style: _t(15, _sub)),
       FilledButton.icon(onPressed: _refreshing ? null : _refreshSubscription,
         icon: const Icon(Icons.refresh), label: const Text('刷新订阅')),
     ]);
@@ -1509,7 +1509,7 @@ class ShanhaiMine extends ConsumerWidget {
                 account?.email ??
                     (accountState.hasStoredAuth
                         ? (accountState.error ?? '已登录，正在同步账号订阅')
-                        : '登录山海账号，自动获取并同步订阅'),
+                        : '登录云际账号，自动获取并同步订阅'),
                 style: _t(13, _sub),
               ),
             ],
