@@ -19,7 +19,6 @@ import 'config/mitm.dart';
 import 'config/network.dart';
 import 'config/tailscale.dart';
 import 'developer.dart';
-import 'disclaimer.dart';
 import 'theme.dart';
 
 class ToolsView extends ConsumerStatefulWidget {
@@ -58,7 +57,6 @@ class _ToolViewState extends ConsumerState<ToolsView> {
       title: context.appLocalizations.other,
       items: [
         const _ShanhaiItem(),
-        const _DisclaimerItem(),
         if (enableDeveloperMode) const _DeveloperItem(),
         const _InfoItem(),
       ],
@@ -247,19 +245,6 @@ class _DnsItem extends StatelessWidget {
   }
 }
 
-class _DisclaimerItem extends StatelessWidget {
-  const _DisclaimerItem();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListItem.open(
-      leading: const GlyphIcon(AppGlyphs.gavel),
-      title: Text(context.appLocalizations.disclaimer),
-      widget: const DisclaimerView(),
-    );
-  }
-}
-
 class _InfoItem extends StatelessWidget {
   const _InfoItem();
 
@@ -294,7 +279,7 @@ class _ShanhaiItem extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListItem.open(
       leading: const GlyphIcon(AppGlyphs.info),
-      title: const Text('山海 SH · 会员与套餐'),
+      title: const Text('云际 · 会员与套餐'),
       widget: const ShanhaiView(),
     );
   }
