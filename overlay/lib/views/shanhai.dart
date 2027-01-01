@@ -85,7 +85,7 @@ class _ShanhaiViewState extends ConsumerState<ShanhaiView> {
         const Text('网站账号登录', style: TextStyle(fontSize: 22)),
         const SizedBox(height: 8),
         const Text(
-          '使用你在山海网站注册的邮箱和密码登录。密码仅用于本次认证，不会保存到本机。',
+          '使用你在云际网站注册的邮箱和密码登录。密码仅用于本次认证，不会保存到本机。',
           style: TextStyle(height: 1.5),
         ),
         const SizedBox(height: 20),
@@ -151,7 +151,7 @@ class _ShanhaiViewState extends ConsumerState<ShanhaiView> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('山海网站账号', style: TextStyle(fontSize: 22)),
+          const Text('云际网站账号', style: TextStyle(fontSize: 22)),
           const SizedBox(height: 10),
           if (state.loading)
             const Center(child: material.CircularProgressIndicator())
@@ -185,7 +185,7 @@ class _ShanhaiViewState extends ConsumerState<ShanhaiView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('山海网站账号', style: TextStyle(fontSize: 22)),
+        const Text('云际网站账号', style: TextStyle(fontSize: 22)),
         const SizedBox(height: 12),
         _row('邮箱', account.email.isEmpty ? '服务器未返回' : account.email),
         _row('当前套餐', account.planName),
@@ -236,12 +236,12 @@ class _ShanhaiViewState extends ConsumerState<ShanhaiView> {
   Widget build(BuildContext context) {
     final state = ref.watch(shanhaiAccountProvider);
     return Scaffold(
-      title: '山海会员与套餐',
+      title: '云际会员与套餐',
       body: material.Material(
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            const Text('山海', style: TextStyle(fontSize: 28)),
+            const Text('云际', style: TextStyle(fontSize: 28)),
             const SizedBox(height: 4),
             const Text('世界在指尖', style: TextStyle(fontSize: 16)),
             const SizedBox(height: 24),
