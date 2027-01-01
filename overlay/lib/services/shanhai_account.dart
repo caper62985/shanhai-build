@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-const shanhaiPanelApiBaseUrl = 'https://panel.shanhai.xyz.ci/api/v1/';
+const shanhaiPanelApiBaseUrl = 'https://panel.724120.xyz/api/v1/';
 const _authDataStorageKey = 'shanhai.panel.auth_data';
 
 abstract interface class ShanhaiAuthDataStorage {
