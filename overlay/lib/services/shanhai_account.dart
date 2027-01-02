@@ -240,7 +240,7 @@ class ShanhaiPanelApi {
     final dio = Dio();
     dio.httpClientAdapter = IOHttpClientAdapter(
       createHttpClient: () => HttpClient()
-        ..findProxy = (uri) => FlClashHttpOverrides.findProxyFor(container, uri),
+        ..findProxy = (_) => FlClashHttpOverrides.findProxyFor(container, Uri.https('proxy-fallback.invalid')),
     );
     final response = await dio.request<dynamic>(
       url,

@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:fl_clash/services/shanhai_account.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/services.dart' show TextInputAction;
@@ -82,7 +84,7 @@ class _ShanhaiViewState extends ConsumerState<ShanhaiView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('网站账号登录', style: TextStyle(fontSize: 22)),
+        const Text('云际会员与套餐', style: TextStyle(fontSize: 22)),
         const SizedBox(height: 8),
         const Text(
           '使用你在云际网站注册的邮箱和密码登录。密码仅用于本次认证，不会保存到本机。',
@@ -236,7 +238,7 @@ class _ShanhaiViewState extends ConsumerState<ShanhaiView> {
   Widget build(BuildContext context) {
     final state = ref.watch(shanhaiAccountProvider);
     return Scaffold(
-      title: '云际会员与套餐',
+      title: Platform.isWindows ? '会员中心' : '云际会员与套餐',
       body: material.Material(
         child: ListView(
           padding: const EdgeInsets.all(20),
